@@ -98,6 +98,23 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit) {
             }
         }
 
+        Section("通知と音")
+        ActionRow("通知バッジを表示（通知へのアクセスを許可）") {
+            SystemActions.open(ctx, android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+        }
+        ActionRow("銃の着信音・通知音・アラーム音を追加") {
+            scope.launch {
+                val n = SoundInstaller.install(ctx)
+                sound.play(GunSe.COCK, view)
+                toast(if (n > 0) "「Revolver 着信／通知／アラーム」を追加しました。サウンド設定で選んでください" else "追加できませんでした")
+                if (n > 0) SystemActions.open(ctx, android.content.Intent(android.provider.Settings.ACTION_SOUND_SETTINGS))
+            }
+        }
+        ActionRow("ダブルタップで画面オフ（ユーザー補助を許可）") {
+            SystemActions.open(ctx, android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            toast("「インストールされたアプリ」→「リボルバー」をオンにしてください")
+        }
+
         Section("操作のヒント")
         Hint("シリンダーを弾く", "勢いよくスワイプすると、ぐるぐる回ります")
         Hint("薬室を長押し", "その薬室に入れるアプリを選べます")
@@ -106,6 +123,8 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit) {
         Hint("時計 ・ 日付をタップ", "アラーム ・ カレンダー")
         Hint("全アプリでアイコン長押し", "装填 ・ アプリ情報 ・ アンインストール")
         Hint("ホームの空いた所を長押し", "この設定画面")
+        Hint("ホームの空いた所をダブルタップ", "画面オフ（要ユーザー補助）")
+        Hint("ホームを右にスワイプ", "ニュース")
 
         Section("その他")
         ActionRow("標準のホームアプリを変更") { SystemActions.openHomeSettings(ctx) }

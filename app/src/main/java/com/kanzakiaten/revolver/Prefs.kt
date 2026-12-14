@@ -29,6 +29,8 @@ object SystemActions {
         }
     }
 
+    fun open(ctx: Context, intent: Intent) = start(ctx, intent)
+
     private fun start(ctx: Context, intent: Intent) {
         try {
             ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

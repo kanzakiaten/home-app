@@ -108,6 +108,8 @@ fun AllAppsScreen(
     onLaunch: (AppEntry) -> Unit,
     onBack: () -> Unit,
     onLoadout: () -> Unit,
+    badges: Map<String, Int> = emptyMap(),
+    shortcutsFor: (AppEntry) -> List<Pair<String, () -> Unit>> = { emptyList() },
     homeSel: Int = 0,
     onAssign: (AppEntry) -> Unit = {},
     onInfo: (AppEntry) -> Unit = {},
@@ -147,7 +149,23 @@ fun AllAppsScreen(
                         .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Image(bitmap = a.icon, contentDescription = a.label, modifier = Modifier.size(60.dp))
+                    Box {
+                        Image(bitmap = a.icon, contentDescription = a.label, modifier = Modifier.size(60.dp))
+                        val count = badges[a.packageName] ?: 0
+                        if (count > 0) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(BrassLight)
+                                    .border(1.dp, Color(0xFF6B4A1C), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(if (count > 99) "99" else "$count", color = Color(0xFF14110B), fontSize = 10.sp, fontFamily = DisplayFont)
+                            }
+                        }
+                    }
                     Text(
                         a.label, color = Color(0xFFC8CCD2), fontSize = 11.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
@@ -159,6 +177,14 @@ fun AllAppsScreen(
                     onDismissRequest = { menuFor = null },
                     modifier = Modifier.background(PanelBg),
                 ) {
+                    if (menuFor == a.key) {
+                        shortcutsFor(a).forEach { (label, run) ->
+                            DropdownMenuItem(
+                                text = { Text(label, color = BrassLight) },
+                                onClick = { menuFor = null; sound.play(GunSe.SHOT, view); run() },
+                            )
+                        }
+                    }
                     DropdownMenuItem(
                         text = { Text("${homeSel + 1}番の薬室に装填", color = Ivory) },
                         onClick = { menuFor = null; sound.play(GunSe.LOAD, view); onAssign(a) },

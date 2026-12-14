@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
@@ -125,7 +126,7 @@ fun HomeScreen(
     byKey: Map<String, AppEntry>,
     slots: List<String?>,
     sound: GunSound,
-    onLaunch: (AppEntry) -> Unit,
+    onLaunch: (AppEntry, android.graphics.Rect?) -> Unit,
     onOpenAll: () -> Unit,
     onOpenLoadout: () -> Unit,
     onOpenSettings: () -> Unit = {},
@@ -134,6 +135,9 @@ fun HomeScreen(
     onSwipeDown: () -> Unit = {},
     onClock: () -> Unit = {},
     onDate: () -> Unit = {},
+    badges: Map<String, Int> = emptyMap(),
+    onDoubleTapEmpty: () -> Unit = {},
+    onSwipeRight: () -> Unit = {},
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -151,6 +155,15 @@ fun HomeScreen(
     val editSlot = rememberUpdatedState(onEditSlot)
     val openAll = rememberUpdatedState(onOpenAll)
     val openSettings = rememberUpdatedState(onOpenSettings)
+    val doubleTapEmpty = rememberUpdatedState(onDoubleTapEmpty)
+    val swipeRight = rememberUpdatedState(onSwipeRight)
+    val badgePaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(20, 17, 11)
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+    }
     val swipeDown = rememberUpdatedState(onSwipeDown)
     LaunchedEffect(sel) { fired = false; selChanged.value(sel) }
 
@@ -181,6 +194,7 @@ fun HomeScreen(
                             val local = rotateVec(v, -rot.value) / k + Offset(SRC_CX, SRC_CY)
                             return HOLES.indexOfFirst { (it - local).getDistance() < 100f }
                         }
+                        var lastEmptyTap = 0L
                         detectTapGestures(onLongPress = { pos ->
                             val hit = hitAt(pos)
                             if (hit >= 0) {
@@ -192,6 +206,15 @@ fun HomeScreen(
                             }
                         }, onTap = { pos ->
                             val v = pos - pivot
+                            if (v.getDistance() > outerR) {
+                                val now = android.os.SystemClock.uptimeMillis()
+                                if (now - lastEmptyTap < 350L) {
+                                    lastEmptyTap = 0L
+                                    doubleTapEmpty.value()
+                                } else {
+                                    lastEmptyTap = now
+                                }
+                            }
                             if (v.getDistance() <= outerR) {
                                 val local = rotateVec(v, -rot.value) / k + Offset(SRC_CX, SRC_CY)
                                 val hit = HOLES.indexOfFirst { (it - local).getDistance() < 100f }
@@ -202,7 +225,15 @@ fun HomeScreen(
                                         if (app != null) {
                                             sound.play(GunSe.SHOT, view)
                                             fired = true
-                                            launchState.value(app)
+                                            val c = pivot + rotateVec((HOLES[hit] - Offset(SRC_CX, SRC_CY)) * k, rot.value)
+                                            val half = ICON_SRC * k / 2f
+                                            launchState.value(
+                                                app,
+                                                android.graphics.Rect(
+                                                    (c.x - half).roundToInt(), (c.y - half).roundToInt(),
+                                                    (c.x + half).roundToInt(), (c.y + half).roundToInt(),
+                                                ),
+                                            )
                                         } else {
                                             sound.play(GunSe.DRY, view)
                                         }
@@ -228,12 +259,14 @@ fun HomeScreen(
                         var total = 0f
                         var swipe = false
                         var swipeDy = 0f
+                        var swipeDx = 0f
                         val swipeMin = 72.dp.toPx()
                         detectDragGestures(
                             onDragStart = { p ->
                                 active = (p - pivot).getDistance() < outerR
                                 swipe = !active
                                 swipeDy = 0f
+                                swipeDx = 0f
                                 lastAngle = angleOf(p - pivot)
                                 lastIdx = selIndex(rot.value)
                                 samples.clear()
@@ -243,7 +276,9 @@ fun HomeScreen(
                             onDragEnd = {
                                 if (swipe) {
                                     swipe = false
-                                    if (swipeDy > swipeMin) swipeDown.value()
+                                    if (kotlin.math.abs(swipeDx) > kotlin.math.abs(swipeDy)) {
+                                        if (swipeDx > swipeMin) { sound.play(GunSe.TAP, view); swipeRight.value() }
+                                    } else if (swipeDy > swipeMin) swipeDown.value()
                                     else if (swipeDy < -swipeMin) { sound.play(GunSe.SWAP, view); openAll.value() }
                                 }
                                 if (active) {
@@ -259,7 +294,7 @@ fun HomeScreen(
                                 }
                             },
                             onDrag = { change, amount ->
-                                if (swipe) swipeDy += amount.y
+                                if (swipe) { swipeDy += amount.y; swipeDx += amount.x }
                                 if (active) {
                                     change.consume()
                                     val a = angleOf(change.position - pivot)
@@ -324,6 +359,19 @@ fun HomeScreen(
                             alpha = if (i == curSel) 1f else 0.85f,
                             filterQuality = FilterQuality.High,
                         )
+                        val count = badges[app.packageName] ?: 0
+                        if (count > 0) {
+                            val br = iconPx * 0.17f
+                            val bc = p + Offset(iconPx * 0.36f, -iconPx * 0.36f)
+                            drawCircle(Color(0x99000000), radius = br + 6f, center = bc + Offset(0f, 3f))
+                            drawCircle(BrassLight, radius = br, center = bc)
+                            drawCircle(Color(0xFF6B4A1C), radius = br, center = bc, style = Stroke(width = 3f))
+                            badgePaint.textSize = br * 1.15f
+                            drawContext.canvas.nativeCanvas.drawText(
+                                if (count > 99) "99" else count.toString(),
+                                bc.x, bc.y + br * 0.4f, badgePaint,
+                            )
+                        }
                     }
                 }
             }

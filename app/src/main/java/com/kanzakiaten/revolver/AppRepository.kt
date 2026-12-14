@@ -67,9 +67,35 @@ class AppRepository(private val ctx: Context) {
         result.sortedBy { it.label.lowercase() }
     }
 
-    fun launch(app: AppEntry) {
+    fun launch(app: AppEntry, view: android.view.View? = null, from: Rect? = null) {
         try {
-            launcherApps.startMainActivity(app.component, app.user, null, null)
+            val opts = if (view != null && from != null) {
+                android.app.ActivityOptions.makeScaleUpAnimation(view, from.left, from.top, from.width(), from.height()).toBundle()
+            } else null
+            launcherApps.startMainActivity(app.component, app.user, from, opts)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun shortcuts(app: AppEntry): List<android.content.pm.ShortcutInfo> {
+        return try {
+            if (!launcherApps.hasShortcutHostPermission()) return emptyList()
+            val q = LauncherApps.ShortcutQuery()
+                .setPackage(app.packageName)
+                .setQueryFlags(
+                    LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                        LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+                        LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED
+                )
+            (launcherApps.getShortcuts(q, app.user) ?: emptyList()).filter { it.isEnabled }.take(5)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun startShortcut(s: android.content.pm.ShortcutInfo) {
+        try {
+            launcherApps.startShortcut(s, null, null)
         } catch (_: Exception) {
         }
     }

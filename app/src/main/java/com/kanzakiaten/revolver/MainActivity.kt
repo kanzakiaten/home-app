@@ -12,13 +12,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 
-enum class Screen { Home, All, Loadout, Settings }
+enum class Screen { Home, All, Loadout, Settings, News }
 
 class MainActivity : ComponentActivity() {
     private lateinit var sound: GunSound
@@ -55,7 +56,9 @@ class MainActivity : ComponentActivity() {
                     slots = saved ?: Loadout.defaults(list).also { loadout.save(it) }
                 }
                 val byKey = remember(apps) { apps.associateBy { it.key } }
+                val badges by BadgeStore.counts.collectAsState()
                 val launch: (AppEntry) -> Unit = { repo.launch(it) }
+                val launchFrom: (AppEntry, android.graphics.Rect?) -> Unit = { a, r -> repo.launch(a, window.decorView, r) }
                 val setSlots: (List<String?>) -> Unit = { slots = it; loadout.save(it) }
                 val goHome = { screen.value = Screen.Home }
 
@@ -66,7 +69,7 @@ class MainActivity : ComponentActivity() {
                             byKey = byKey,
                             slots = slots,
                             sound = sound,
-                            onLaunch = launch,
+                            onLaunch = launchFrom,
                             onOpenAll = { screen.value = Screen.All },
                             onOpenLoadout = { loadoutSlot.value = null; screen.value = Screen.Loadout },
                             onOpenSettings = { screen.value = Screen.Settings },
@@ -75,6 +78,17 @@ class MainActivity : ComponentActivity() {
                             onSwipeDown = { SystemActions.expandNotifications(this@MainActivity) },
                             onClock = { SystemActions.openAlarms(this@MainActivity) },
                             onDate = { SystemActions.openCalendar(this@MainActivity) },
+                            badges = badges,
+                            onDoubleTapEmpty = {
+                                if (!LockService.lock()) {
+                                    android.widget.Toast.makeText(
+                                        this@MainActivity,
+                                        "設定 →「ダブルタップで画面オフ」を有効にしてください",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                            onSwipeRight = { screen.value = Screen.News },
                         )
                     }
                     Screen.All -> AllAppsScreen(
@@ -93,6 +107,8 @@ class MainActivity : ComponentActivity() {
                         },
                         onInfo = { repo.showInfo(it) },
                         onUninstall = { SystemActions.uninstall(this@MainActivity, it.packageName) },
+                        badges = badges,
+                        shortcutsFor = { a -> repo.shortcuts(a).map { s -> (s.shortLabel?.toString() ?: "") to { repo.startShortcut(s) } } },
                     )
                     Screen.Loadout -> LoadoutScreen(
                         apps = apps,
@@ -104,6 +120,7 @@ class MainActivity : ComponentActivity() {
                         initialSlot = loadoutSlot.value,
                     )
                     Screen.Settings -> SettingsScreen(prefs = prefs, sound = sound, onBack = goHome)
+                    Screen.News -> NewsScreen(sound = sound, onBack = goHome)
                 }
             }
             }
