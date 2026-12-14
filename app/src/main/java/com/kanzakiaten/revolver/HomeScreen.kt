@@ -6,7 +6,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationEndReason
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -154,8 +157,13 @@ fun HomeScreen(
     val cyl: ImageBitmap = ImageBitmap.imageResource(R.drawable.cylinder)
     val numbers: List<ImageBitmap> = NUMS.map { ImageBitmap.imageResource(it) }
     val itemsState = rememberUpdatedState(items)
+    val levelState = rememberUpdatedState(level)
     val fireState = rememberUpdatedState(onFire)
     var fired by remember { mutableStateOf(false) }
+    // 発射演出: 薬室からアイコンが画面いっぱいに飛び出す
+    val burst = remember { Animatable(0f) }
+    var burstAt by remember { mutableStateOf<Offset?>(null) }
+    var burstIcon by remember { mutableStateOf<ImageBitmap?>(null) }
 
     val sel = selIndex(rot.value)
     val selItem = items.getOrNull(sel)
@@ -241,15 +249,28 @@ fun HomeScreen(
                                         val item = itemsState.value.getOrNull(hit)
                                         if (item != null) {
                                             fired = true
+                                            val lvl = levelState.value
                                             val c = pivot + rotateVec((HOLES[hit] - Offset(SRC_CX, SRC_CY)) * k, rot.value)
                                             val half = ICON_SRC * k / 2f
-                                            fireState.value(
-                                                hit,
-                                                android.graphics.Rect(
-                                                    (c.x - half).roundToInt(), (c.y - half).roundToInt(),
-                                                    (c.x + half).roundToInt(), (c.y + half).roundToInt(),
-                                                ),
+                                            val rect = android.graphics.Rect(
+                                                (c.x - half).roundToInt(), (c.y - half).roundToInt(),
+                                                (c.x + half).roundToInt(), (c.y + half).roundToInt(),
                                             )
+                                            if (lvl == 1) {
+                                                sound.play(GunSe.SHOT, view)
+                                                burstAt = c
+                                                burstIcon = item.icon
+                                                scope.launch {
+                                                    burst.snapTo(0f)
+                                                    burst.animateTo(1f, tween(220, easing = FastOutLinearInEasing))
+                                                    fireState.value(hit, rect)
+                                                    delay(700)
+                                                    burstAt = null
+                                                    burst.snapTo(0f)
+                                                }
+                                            } else {
+                                                fireState.value(hit, rect)
+                                            }
                                         } else {
                                             sound.play(GunSe.DRY, view)
                                         }
@@ -389,6 +410,30 @@ fun HomeScreen(
                             )
                         }
                     }
+                }
+                val bAt = burstAt
+                val bIcon = burstIcon
+                if (bAt != null && bIcon != null) {
+                    val t = burst.value
+                    drawRect(Color.Black.copy(alpha = 0.85f * t))
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFFFFE6A8).copy(alpha = 0.9f * (1f - t)), Color.Transparent),
+                            center = bAt,
+                            radius = iconPx * (1.2f + 2.5f * t),
+                        ),
+                        radius = iconPx * (1.2f + 2.5f * t),
+                        center = bAt,
+                    )
+                    val screenC = Offset(size.width / 2f, size.height / 2f)
+                    val cc = lerp(bAt, screenC, t)
+                    val s2 = iconPx * (1f + 3.2f * t)
+                    drawImage(
+                        image = bIcon,
+                        dstOffset = IntOffset((cc.x - s2 / 2f).roundToInt(), (cc.y - s2 / 2f).roundToInt()),
+                        dstSize = IntSize(s2.roundToInt(), s2.roundToInt()),
+                        filterQuality = FilterQuality.High,
+                    )
                 }
             }
 
