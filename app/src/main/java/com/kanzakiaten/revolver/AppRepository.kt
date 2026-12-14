@@ -1,0 +1,107 @@
+package com.kanzakiaten.revolver
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.LauncherActivityInfo
+import android.content.pm.LauncherApps
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.UserHandle
+import android.os.UserManager
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+data class AppEntry(
+    val key: String,
+    val label: String,
+    val packageName: String,
+    val component: ComponentName,
+    val user: UserHandle,
+    val icon: ImageBitmap,
+    val custom: Boolean,
+)
+
+class AppRepository(private val ctx: Context) {
+    private val launcherApps = ctx.getSystemService(LauncherApps::class.java)
+    private val userManager = ctx.getSystemService(UserManager::class.java)
+    private val iconSize = 192
+
+    suspend fun load(): List<AppEntry> = withContext(Dispatchers.Default) {
+        val opts = BitmapFactory.Options().apply { inScaled = false }
+        val base = BitmapFactory.decodeResource(ctx.resources, R.drawable.rv_frame_base, opts)
+        val ring = BitmapFactory.decodeResource(ctx.resources, R.drawable.rv_frame_ring, opts)
+        val cache = HashMap<Int, ImageBitmap>()
+        val result = ArrayList<AppEntry>()
+        for (user in userManager.userProfiles) {
+            val serial = userManager.getSerialNumberForUser(user)
+            for (info in launcherApps.getActivityList(null, user)) {
+                val pkg = info.componentName.packageName
+                if (pkg == ctx.packageName) continue
+                val label = info.label?.toString() ?: pkg
+                val res = RevolverIcons.find(pkg, label)
+                val icon = if (res != null) {
+                    cache.getOrPut(res) { decodeScaled(res, opts).asImageBitmap() }
+                } else {
+                    composeIcon(info, base, ring).asImageBitmap()
+                }
+                result += AppEntry(
+                    key = info.componentName.flattenToString() + "#" + serial,
+                    label = label,
+                    packageName = pkg,
+                    component = info.componentName,
+                    user = user,
+                    icon = icon,
+                    custom = res != null,
+                )
+            }
+        }
+        result.sortedBy { it.label.lowercase() }
+    }
+
+    fun launch(app: AppEntry) {
+        try {
+            launcherApps.startMainActivity(app.component, app.user, null, null)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun decodeScaled(res: Int, opts: BitmapFactory.Options): Bitmap {
+        val b = BitmapFactory.decodeResource(ctx.resources, res, opts)
+        return Bitmap.createScaledBitmap(b, iconSize, iconSize, true)
+    }
+
+    private fun composeIcon(info: LauncherActivityInfo, base: Bitmap, ring: Bitmap): Bitmap {
+        val size = iconSize
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val full = Rect(0, 0, size, size)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        c.drawBitmap(base, null, full, paint)
+        val inner = (size * 0.6f).toInt()
+        val drawable = info.getIcon(0)
+        val src = drawable.toBitmap(inner, inner, Bitmap.Config.ARGB_8888)
+        val off = (size - inner) / 2f
+        val clip = Path().apply { addCircle(size / 2f, size / 2f, inner / 2f, Path.Direction.CW) }
+        val muted = Paint(paint).apply {
+            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply {
+                setSaturation(0.72f)
+                postConcat(ColorMatrix().apply { setScale(0.9f, 0.88f, 0.84f, 1f) })
+            })
+        }
+        c.save()
+        c.clipPath(clip)
+        c.drawBitmap(src, off, off, muted)
+        c.restore()
+        c.drawBitmap(ring, null, full, paint)
+        return out
+    }
+}

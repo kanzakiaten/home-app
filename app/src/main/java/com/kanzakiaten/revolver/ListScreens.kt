@@ -1,0 +1,261 @@
+package com.kanzakiaten.revolver
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable
+private fun TopBar(left: String, onLeft: () -> Unit, right: String?, onRight: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(52.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "‹ $left", color = Brass, fontSize = 15.sp,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onLeft).padding(10.dp)
+        )
+        Spacer(Modifier.weight(1f))
+        if (right != null) {
+            Text(
+                right, color = Ivory, fontSize = 14.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(22.dp))
+                    .border(1.dp, Color(0xFF3A3F47), RoundedCornerShape(22.dp))
+                    .clickable(onClick = onRight)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchField(q: String, onQ: (String) -> Unit) {
+    OutlinedTextField(
+        value = q,
+        onValueChange = onQ,
+        singleLine = true,
+        placeholder = { Text("名前で探す", color = Muted) },
+        shape = RoundedCornerShape(12.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Ivory,
+            unfocusedTextColor = Ivory,
+            focusedBorderColor = Brass,
+            unfocusedBorderColor = Line,
+            cursorColor = Brass,
+            focusedContainerColor = PanelBg,
+            unfocusedContainerColor = PanelBg,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+fun AllAppsScreen(
+    apps: List<AppEntry>,
+    sound: GunSound,
+    onLaunch: (AppEntry) -> Unit,
+    onBack: () -> Unit,
+    onLoadout: () -> Unit,
+) {
+    BackHandler(onBack = onBack)
+    val view = LocalView.current
+    var q by remember { mutableStateOf("") }
+    val filtered = remember(q, apps) {
+        if (q.isBlank()) apps else apps.filter { it.label.contains(q.trim(), ignoreCase = true) }
+    }
+    Column(
+        Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 16.dp)
+    ) {
+        TopBar("ホーム", onBack, "装填設定", onLoadout)
+        Text("シリンダー交換", color = Ivory, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("全アプリ ・ ${apps.size}本", color = Brass, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
+        SearchField(q) { q = it }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            items(filtered, key = { it.key }) { a ->
+                Column(
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { sound.play(GunSe.SHOT, view); onLaunch(a) }
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Image(bitmap = a.icon, contentDescription = a.label, modifier = Modifier.size(60.dp))
+                    Text(
+                        a.label, color = Color(0xFFC8CCD2), fontSize = 11.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 2.dp, end = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LoadoutScreen(
+    apps: List<AppEntry>,
+    byKey: Map<String, AppEntry>,
+    slots: List<String?>,
+    onChange: (List<String?>) -> Unit,
+    sound: GunSound,
+    onBack: () -> Unit,
+) {
+    BackHandler(onBack = onBack)
+    val view = LocalView.current
+    var selSlot by remember { mutableIntStateOf(slots.indexOfFirst { it == null }.let { if (it < 0) 0 else it }) }
+    var q by remember { mutableStateOf("") }
+    val filtered = remember(q, apps) {
+        if (q.isBlank()) apps else apps.filter { it.label.contains(q.trim(), ignoreCase = true) }
+    }
+    Column(
+        Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 16.dp)
+    ) {
+        TopBar("戻る", onBack, "完了", onBack)
+        Text("装填設定", color = Ivory, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("薬室を選んでアプリをタップ", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 14.dp))
+
+        for (row in 0..1) {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                for (c in 0..4) {
+                    val i = row * 5 + c
+                    val app = slots.getOrNull(i)?.let { byKey[it] }
+                    val on = i == selSlot
+                    Box(
+                        Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF0B0D10))
+                            .border(if (on) 3.dp else 1.dp, if (on) BrassLight else Color(0xFF3A3F47), CircleShape)
+                            .clickable { selSlot = i; sound.play(GunSe.TAP, view) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (app != null) {
+                            Image(bitmap = app.icon, contentDescription = app.label, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Text("${i + 1}", color = Muted, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val cur = slots.getOrNull(selSlot)?.let { byKey[it] }
+            Text(
+                "${selSlot + 1}番 薬室：${cur?.label ?: "空"}", color = Ivory, fontSize = 15.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            Text(
+                "空にする", color = Color(0xFFC8CCD2), fontSize = 12.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .border(1.dp, Color(0xFF3A3F47), RoundedCornerShape(18.dp))
+                    .clickable {
+                        val n = slots.toMutableList(); n[selSlot] = null; onChange(n)
+                        sound.play(GunSe.EJECT, view)
+                    }
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            )
+        }
+
+        SearchField(q) { q = it }
+
+        LazyColumn(
+            Modifier.weight(1f).padding(top = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            items(filtered, key = { it.key }) { a ->
+                val at = slots.indexOf(a.key)
+                val here = at == selSlot
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (here) Color(0xFF1E1A12) else PanelBg)
+                        .border(1.dp, if (here) Brass else Line, RoundedCornerShape(14.dp))
+                        .clickable {
+                            val n = slots.toMutableList()
+                            if (at >= 0) n[at] = null
+                            n[selSlot] = a.key
+                            onChange(n)
+                            sound.play(GunSe.LOAD, view)
+                            val next = (1..CHAMBERS).map { (selSlot + it) % CHAMBERS }.firstOrNull { n[it] == null }
+                            if (next != null) selSlot = next
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(bitmap = a.icon, contentDescription = null, modifier = Modifier.size(40.dp))
+                    Text(
+                        a.label, color = Ivory, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                    )
+                    Text(
+                        if (at >= 0) "${at + 1}番" else "装填",
+                        color = if (at >= 0) Color(0xFF14110B) else Brass,
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (at >= 0) Brass else Color.Transparent)
+                            .border(1.dp, Brass, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
+    }
+}

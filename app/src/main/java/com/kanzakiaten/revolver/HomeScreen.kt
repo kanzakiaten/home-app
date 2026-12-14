@@ -1,0 +1,355 @@
+package com.kanzakiaten.revolver
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+// シリンダー画像(1254px)上の座標
+private const val SRC_SIZE = 1254f
+private const val SRC_CX = 621f
+private const val SRC_CY = 619f
+private const val ICON_SRC = 180f
+private val HOLES = listOf(
+    Offset(622f, 272f), Offset(834f, 341f), Offset(963f, 522f), Offset(957f, 739f), Offset(820f, 907f),
+    Offset(619f, 967f), Offset(418f, 905f), Offset(284f, 737f), Offset(278f, 521f), Offset(407f, 342f),
+)
+
+// 選択位置は左上(-135°)。薬室iの角度 = -90 + 36i + rot
+private fun selFloat(rot: Float) = (-45f - rot) / 36f
+private fun selIndex(rot: Float): Int {
+    val r = selFloat(rot).roundToInt()
+    return ((r % CHAMBERS) + CHAMBERS) % CHAMBERS
+}
+private fun rotFor(selUnwrapped: Int) = -45f - 36f * selUnwrapped
+
+private fun angleOf(v: Offset): Float = Math.toDegrees(atan2(v.y.toDouble(), v.x.toDouble())).toFloat()
+private fun rotateVec(v: Offset, deg: Float): Offset {
+    val r = Math.toRadians(deg.toDouble())
+    val c = cos(r).toFloat()
+    val s = sin(r).toFloat()
+    return Offset(v.x * c - v.y * s, v.x * s + v.y * c)
+}
+
+private val DIGITS = mapOf(
+    '0' to R.drawable.digit_0, '1' to R.drawable.digit_1, '2' to R.drawable.digit_2,
+    '3' to R.drawable.digit_3, '4' to R.drawable.digit_4, '5' to R.drawable.digit_5,
+    '6' to R.drawable.digit_6, '7' to R.drawable.digit_7, '8' to R.drawable.digit_8,
+    '9' to R.drawable.digit_9, ':' to R.drawable.digit_colon,
+)
+
+@Composable
+fun HomeScreen(
+    byKey: Map<String, AppEntry>,
+    slots: List<String?>,
+    sound: GunSound,
+    onLaunch: (AppEntry) -> Unit,
+    onOpenAll: () -> Unit,
+    onOpenLoadout: () -> Unit,
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val rot = remember { Animatable(-45f) }
+    val cyl: ImageBitmap = ImageBitmap.imageResource(R.drawable.cylinder)
+    val slotsState = rememberUpdatedState(slots)
+    val appsState = rememberUpdatedState(byKey)
+    val launchState = rememberUpdatedState(onLaunch)
+    var fired by remember { mutableStateOf(false) }
+
+    val sel = selIndex(rot.value)
+    val selApp = slots.getOrNull(sel)?.let { byKey[it] }
+    LaunchedEffect(sel) { fired = false }
+
+    Box(Modifier.fillMaxSize().background(Bg)) {
+        Image(
+            painter = painterResource(R.drawable.wallpaper),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
+        )
+
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wPx = constraints.maxWidth.toFloat()
+            val hPx = constraints.maxHeight.toFloat()
+            val pivot = Offset(wPx, hPx)
+            val k = (wPx * 602f / 390f) / SRC_SIZE
+            val outerR = 600f * k
+            val panelTop = maxHeight * 0.555f
+
+            Canvas(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(wPx, hPx) {
+                        detectTapGestures(onTap = { pos ->
+                            val v = pos - pivot
+                            if (v.getDistance() <= outerR) {
+                                val local = rotateVec(v, -rot.value) / k + Offset(SRC_CX, SRC_CY)
+                                val hit = HOLES.indexOfFirst { (it - local).getDistance() < 100f }
+                                if (hit >= 0) {
+                                    val cur = selIndex(rot.value)
+                                    if (hit == cur) {
+                                        val app = slotsState.value.getOrNull(hit)?.let { appsState.value[it] }
+                                        if (app != null) {
+                                            sound.play(GunSe.SHOT, view)
+                                            fired = true
+                                            launchState.value(app)
+                                        } else {
+                                            sound.play(GunSe.DRY, view)
+                                        }
+                                    } else {
+                                        val curU = selFloat(rot.value).roundToInt()
+                                        var d = ((hit - cur) % CHAMBERS + CHAMBERS) % CHAMBERS
+                                        if (d > CHAMBERS / 2) d -= CHAMBERS
+                                        scope.launch {
+                                            rot.animateTo(rotFor(curU + d), tween(380, easing = FastOutSlowInEasing))
+                                            sound.play(GunSe.COCK, view)
+                                        }
+                                    }
+                                }
+                            }
+                        })
+                    }
+                    .pointerInput(wPx, hPx) {
+                        var active = false
+                        var lastAngle = 0f
+                        var lastIdx = 0
+                        detectDragGestures(
+                            onDragStart = { p ->
+                                active = (p - pivot).getDistance() < outerR
+                                lastAngle = angleOf(p - pivot)
+                                lastIdx = selIndex(rot.value)
+                                if (active) scope.launch { rot.stop() }
+                            },
+                            onDragEnd = {
+                                if (active) {
+                                    active = false
+                                    scope.launch {
+                                        rot.animateTo(
+                                            rotFor(selFloat(rot.value).roundToInt()),
+                                            spring(dampingRatio = 0.55f, stiffness = 500f),
+                                        )
+                                        sound.play(GunSe.LOCK, view)
+                                    }
+                                }
+                            },
+                            onDragCancel = {
+                                if (active) {
+                                    active = false
+                                    scope.launch { rot.animateTo(rotFor(selFloat(rot.value).roundToInt())) }
+                                }
+                            },
+                            onDrag = { change, _ ->
+                                if (active) {
+                                    change.consume()
+                                    val a = angleOf(change.position - pivot)
+                                    var d = a - lastAngle
+                                    if (d > 180f) d -= 360f
+                                    if (d < -180f) d += 360f
+                                    lastAngle = a
+                                    val nv = rot.value + d
+                                    scope.launch { rot.snapTo(nv) }
+                                    val idx = selIndex(nv)
+                                    if (idx != lastIdx) {
+                                        lastIdx = idx
+                                        sound.play(GunSe.TICK, view)
+                                    }
+                                }
+                            },
+                        )
+                    }
+            ) {
+                val r = rot.value
+                val dst = (SRC_SIZE * k).roundToInt()
+                withTransform({ rotate(r, pivot) }) {
+                    drawImage(
+                        image = cyl,
+                        dstOffset = IntOffset((pivot.x - SRC_CX * k).roundToInt(), (pivot.y - SRC_CY * k).roundToInt()),
+                        dstSize = IntSize(dst, dst),
+                        filterQuality = FilterQuality.High,
+                    )
+                }
+                val iconPx = ICON_SRC * k
+                val iconSize = IntSize(iconPx.roundToInt(), iconPx.roundToInt())
+                val curSel = selIndex(r)
+                HOLES.forEachIndexed { i, h ->
+                    val p = pivot + rotateVec((h - Offset(SRC_CX, SRC_CY)) * k, r)
+                    if (i == curSel) {
+                        drawCircle(Color(0x55E2BE7A), radius = iconPx / 2f + 18f, center = p)
+                        drawCircle(BrassLight, radius = iconPx / 2f + 2f, center = p, style = Stroke(width = 5f))
+                    }
+                    val app = slots.getOrNull(i)?.let { byKey[it] }
+                    if (app != null) {
+                        drawImage(
+                            image = app.icon,
+                            dstOffset = IntOffset((p.x - iconPx / 2f).roundToInt(), (p.y - iconPx / 2f).roundToInt()),
+                            dstSize = iconSize,
+                            alpha = if (i == curSel) 1f else 0.85f,
+                            filterQuality = FilterQuality.High,
+                        )
+                    }
+                }
+            }
+
+            // 装填中パネル
+            Column(
+                Modifier
+                    .offset(x = 20.dp, y = panelTop)
+                    .width(196.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xC80A0C0F))
+                    .border(1.dp, Line, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                FontImage(R.drawable.label_soten, 18)
+                Text(
+                    text = selApp?.label ?: "空",
+                    color = Ivory,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Text(
+                    text = if (fired) "▶ 起動" else "もう一度タップで起動\n親指で回して選択",
+                    color = if (fired) Brass else Muted,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+
+        // 時計
+        Column(
+            Modifier
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(start = 20.dp, top = 28.dp)
+        ) {
+            Clock()
+        }
+
+        // 左下ボタン
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(start = 16.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            RoundButton("全") { sound.play(GunSe.SWAP, view); onOpenAll() }
+            RoundButton("装") { sound.play(GunSe.TAP, view); onOpenLoadout() }
+        }
+    }
+}
+
+@Composable
+private fun RoundButton(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(52.dp)
+            .clip(CircleShape)
+            .background(Color(0xE6151920))
+            .border(1.dp, Brass.copy(alpha = 0.6f), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = Ivory, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun FontImage(res: Int, heightDp: Int) {
+    val painter = painterResource(res)
+    val ratio = painter.intrinsicSize.width / painter.intrinsicSize.height
+    Image(painter, null, Modifier.height(heightDp.dp).aspectRatio(ratio))
+}
+
+@Composable
+private fun Clock() {
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = LocalDateTime.now()
+            delay(1000L - (System.currentTimeMillis() % 1000L))
+        }
+    }
+    val time = now.format(DateTimeFormatter.ofPattern("HH:mm"))
+    val date = now.format(DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.JAPAN))
+    Row(horizontalArrangement = Arrangement.spacedBy((-14).dp)) {
+        time.forEach { ch -> DIGITS[ch]?.let { FontImage(it, 76) } }
+    }
+    Text(
+        text = date,
+        color = Color(0xFFC8CCD2),
+        fontSize = 14.sp,
+        style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 2f), 12f)),
+        modifier = Modifier.padding(start = 8.dp),
+    )
+}
