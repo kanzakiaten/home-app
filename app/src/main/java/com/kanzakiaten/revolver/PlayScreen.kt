@@ -74,7 +74,10 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
     var score by remember { mutableIntStateOf(0) }
     var best by remember { mutableIntStateOf(0) }
     // 薬室ごとの装填状態（上の位置で撃つ・込める）
-    val loaded = remember { mutableStateListOf(*Array(10) { true }) }
+    // 0 = 空, 1 = 実包, 2 = 撃ち終わった薬莢
+    val loaded = remember { mutableStateListOf(*Array(10) { 1 }) }
+    val liveImg: ImageBitmap = ImageBitmap.imageResource(R.drawable.cartridge_live)
+    val spentImg: ImageBitmap = ImageBitmap.imageResource(R.drawable.cartridge_spent)
     val cylRot = remember { androidx.compose.animation.core.Animatable(0f) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var flashAt by remember { mutableStateOf<Offset?>(null) }
@@ -113,8 +116,15 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                 val now = android.os.SystemClock.uptimeMillis()
                 val quiet = now - lastPassSound <= 30L
                 if (!quiet) lastPassSound = now
-                if (!loaded[top]) {
-                    loaded[top] = true
+                if (loaded[top] == 2) {
+                    // 撃ち殻を排莢してから込める
+                    loaded[top] = 1
+                    if (!quiet) {
+                        sound.play(GunSe.EJECT, view)
+                        view.postDelayed({ sound.play(GunSe.LOAD) }, 120L)
+                    }
+                } else if (loaded[top] == 0) {
+                    loaded[top] = 1
                     if (!quiet) sound.play(GunSe.LOAD, view)
                 } else if (!quiet) {
                     sound.play(GunSe.TICK, view)
@@ -140,12 +150,11 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                             val top = topIndex(next)
                             lastChamber = (-next / 36f).roundToInt()
                             scope.launch { cylRot.animateTo(next, tween(90, easing = FastOutSlowInEasing)) }
-                            if (!loaded[top]) {
+                            if (loaded[top] != 1) {
                                 sound.play(GunSe.DRY, view)
                             } else {
-                                loaded[top] = false
+                                loaded[top] = 2
                                 sound.play(GunSe.SHOT, view)
-                                view.postDelayed({ sound.play(GunSe.EJECT) }, 240L)
                                 flashAt = p
                                 flashTime = time
                                 var hit = false
@@ -288,18 +297,18 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                     filterQuality = FilterQuality.High,
                 )
                 HOLES.forEachIndexed { i, hp ->
-                    if (loaded[i]) {
+                    val st = loaded[i]
+                    if (st != 0) {
                         val c = cylC + (hp - Offset(SRC_CX, SRC_CY)) * k
                         val hr = 93f * k
-                        drawCircle(Color(0xFF6B4A1C), radius = hr * 0.86f, center = c)
-                        drawCircle(
-                            brush = Brush.radialGradient(listOf(Color(0xFFF3DFA6), Color(0xFFB8893F), Color(0xFF7A5524)), c - Offset(hr * 0.25f, hr * 0.25f), hr),
-                            radius = hr * 0.8f, center = c,
-                        )
-                        drawCircle(Color(0xFF5A3E18), radius = hr * 0.62f, center = c, style = Stroke(hr * 0.05f))
-                        drawCircle(
-                            brush = Brush.radialGradient(listOf(Color(0xFFD9DCE0), Color(0xFF8A8F96)), c - Offset(hr * 0.06f, hr * 0.06f), hr * 0.22f),
-                            radius = hr * 0.2f, center = c,
+                        val img = if (st == 1) liveImg else spentImg
+                        val sz = (hr * 1.72f).roundToInt()
+                        drawCircle(Color(0xAA000000), radius = hr * 0.9f, center = c + Offset(0f, 4f))
+                        drawImage(
+                            img,
+                            dstOffset = IntOffset((c.x - sz / 2f).roundToInt(), (c.y - sz / 2f).roundToInt()),
+                            dstSize = IntSize(sz, sz),
+                            filterQuality = FilterQuality.High,
                         )
                     }
                 }
