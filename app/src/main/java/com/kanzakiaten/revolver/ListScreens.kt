@@ -124,7 +124,7 @@ fun AllAppsScreen(
         Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 16.dp)
     ) {
         TopBar("ホーム", onBack, "装填設定", onLoadout)
-        Text("シリンダー交換", color = Ivory, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("シリンダー交換", color = Ivory, fontSize = 28.sp, fontFamily = DisplayFont)
         Text("全アプリ ・ ${apps.size}本", color = Brass, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
         SearchField(q, onGo = {
             filtered.firstOrNull()?.let { sound.play(GunSe.SHOT, view); onLaunch(it) }
@@ -201,7 +201,7 @@ fun LoadoutScreen(
         Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 16.dp)
     ) {
         TopBar("戻る", onBack, "完了", onBack)
-        Text("装填設定", color = Ivory, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("装填設定", color = Ivory, fontSize = 28.sp, fontFamily = DisplayFont)
         Text("薬室を選んでアプリをタップ", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 14.dp))
 
         for (row in 0..1) {
@@ -225,7 +225,7 @@ fun LoadoutScreen(
                         if (app != null) {
                             Image(bitmap = app.icon, contentDescription = app.label, modifier = Modifier.fillMaxSize())
                         } else {
-                            Text("${i + 1}", color = Muted, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text("${i + 1}", color = Muted, fontSize = 16.sp, fontFamily = DisplayFont)
                         }
                     }
                 }
@@ -238,7 +238,7 @@ fun LoadoutScreen(
         ) {
             val cur = slots.getOrNull(selSlot)?.let { byKey[it] }
             Text(
-                "${selSlot + 1}番 薬室：${cur?.label ?: "空"}", color = Ivory, fontSize = 15.sp,
+                "${selSlot + 1}番 薬室：${cur?.label ?: "空"}", color = Ivory, fontSize = 15.sp, fontFamily = DisplayFont,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
             Text(
@@ -290,7 +290,7 @@ fun LoadoutScreen(
                     Text(
                         if (at >= 0) "${at + 1}番" else "装填",
                         color = if (at >= 0) Color(0xFF14110B) else Brass,
-                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp, fontFamily = DisplayFont,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (at >= 0) Brass else Color.Transparent)

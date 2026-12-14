@@ -59,7 +59,7 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit) {
             "‹ ホーム", color = Brass, fontSize = 15.sp,
             modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onBack).padding(10.dp)
         )
-        Text("設定", color = Ivory, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+        Text("設定", color = Ivory, fontSize = 28.sp, fontFamily = DisplayFont, modifier = Modifier.padding(bottom = 8.dp))
 
         Section("音と振動")
         ToggleRow("効果音", "回転・発射などの音（マナーモード中は鳴りません）", soundOn) {
@@ -105,6 +105,7 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit) {
         Hint("画面を下にスワイプ", "通知パネル")
         Hint("時計 ・ 日付をタップ", "アラーム ・ カレンダー")
         Hint("全アプリでアイコン長押し", "装填 ・ アプリ情報 ・ アンインストール")
+        Hint("ホームの空いた所を長押し", "この設定画面")
 
         Section("その他")
         ActionRow("標準のホームアプリを変更") { SystemActions.openHomeSettings(ctx) }
@@ -117,7 +118,7 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit) {
 
 @Composable
 private fun Section(title: String) {
-    Text(title, color = Brass, fontSize = 13.sp, letterSpacing = 2.sp, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
+    Text(title, color = Brass, fontSize = 14.sp, letterSpacing = 2.sp, fontFamily = DisplayFont, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
 }
 
 @Composable

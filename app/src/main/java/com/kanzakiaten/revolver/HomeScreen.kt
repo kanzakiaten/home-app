@@ -108,7 +108,7 @@ private val NUMS = listOf(
     R.drawable.num_6, R.drawable.num_7, R.drawable.num_8, R.drawable.num_9, R.drawable.num_10,
 )
 private const val NUM_RADIUS = 484f
-private const val NUM_HEIGHT = 50f
+private const val NUM_HEIGHT = 60f
 
 private val DIGITS = mapOf(
     '0' to R.drawable.digit_0, '1' to R.drawable.digit_1, '2' to R.drawable.digit_2,
@@ -150,6 +150,7 @@ fun HomeScreen(
     val selChanged = rememberUpdatedState(onSelChanged)
     val editSlot = rememberUpdatedState(onEditSlot)
     val openAll = rememberUpdatedState(onOpenAll)
+    val openSettings = rememberUpdatedState(onOpenSettings)
     val swipeDown = rememberUpdatedState(onSwipeDown)
     LaunchedEffect(sel) { fired = false; selChanged.value(sel) }
 
@@ -185,6 +186,9 @@ fun HomeScreen(
                             if (hit >= 0) {
                                 sound.play(GunSe.TAP, view)
                                 editSlot.value(hit)
+                            } else if ((pos - pivot).getDistance() > outerR) {
+                                sound.play(GunSe.COCK, view)
+                                openSettings.value()
                             }
                         }, onTap = { pos ->
                             val v = pos - pivot
@@ -339,7 +343,7 @@ fun HomeScreen(
                     text = selApp?.label ?: "空",
                     color = Ivory,
                     fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontFamily = DisplayFont,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 4.dp),
@@ -373,7 +377,6 @@ fun HomeScreen(
         ) {
             MetalButton(R.drawable.btn_apps, R.drawable.cap_apps, "アプリ一覧") { sound.play(GunSe.SWAP, view); onOpenAll() }
             MetalButton(R.drawable.btn_load, R.drawable.cap_load, "装填設定") { sound.play(GunSe.TAP, view); onOpenLoadout() }
-            MetalButton(R.drawable.btn_settings, R.drawable.cap_settings, "設定") { sound.play(GunSe.TAP, view); onOpenSettings() }
         }
     }
 }

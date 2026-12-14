@@ -7,7 +7,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +44,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Brass, background = Bg, surface = Bg)) {
+            CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = BodyFont)) {
                 var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
                 var slots by remember { mutableStateOf<List<String?>>(List(CHAMBERS) { null }) }
                 val tick = reloadTick.intValue
@@ -102,6 +105,7 @@ class MainActivity : ComponentActivity() {
                     )
                     Screen.Settings -> SettingsScreen(prefs = prefs, sound = sound, onBack = goHome)
                 }
+            }
             }
         }
     }
