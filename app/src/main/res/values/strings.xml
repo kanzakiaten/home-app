@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">リボルバー</string>
+    <string name="wp_name">リボルバー（回転）</string>
+    <string name="wp_desc">シリンダーがゆっくり回り続けるライブ壁紙</string>
 </resources>

@@ -31,6 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberCoroutineScope
+import android.widget.Toast
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,6 +47,8 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit) {
     var soundOn by remember { mutableStateOf(prefs.soundOn) }
     var hapticOn by remember { mutableStateOf(prefs.hapticOn) }
     var loud by remember { mutableStateOf(prefs.loudShot) }
+    val scope = rememberCoroutineScope()
+    fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
 
     Column(
         Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars)
@@ -68,6 +73,29 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit) {
         ToggleRow("発射音を派手にする", "起動音をサプレッサーなしの銃声に", loud) {
             loud = it; prefs.loudShot = it; sound.loudShot = it
             sound.play(GunSe.SHOT, view)
+        }
+
+        Section("壁紙と背景")
+        ActionRow("ロック画面をくるくる回転にする") {
+            sound.play(GunSe.SWAP, view)
+            WallpaperActions.openLiveWallpaper(ctx)
+        }
+        ActionRow("ロック画面を静止画にする") {
+            scope.launch {
+                val ok = WallpaperActions.setLockStill(ctx)
+                if (ok) sound.play(GunSe.LOAD, view)
+                toast(if (ok) "ロック画面に設定しました" else "設定できませんでした")
+            }
+        }
+        ActionRow("着信画面用の動画を保存") {
+            scope.launch {
+                val ok = WallpaperActions.saveCallVideo(ctx)
+                if (ok) sound.play(GunSe.LOAD, view)
+                toast(
+                    if (ok) "動画/Revolver に保存しました。電話アプリ → 設定 → 発着信画面の背景 で選べます"
+                    else "保存できませんでした"
+                )
+            }
         }
 
         Section("操作のヒント")
