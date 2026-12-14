@@ -117,6 +117,12 @@ fun HomeScreen(
     onLaunch: (AppEntry) -> Unit,
     onOpenAll: () -> Unit,
     onOpenLoadout: () -> Unit,
+    onOpenSettings: () -> Unit = {},
+    onEditSlot: (Int) -> Unit = {},
+    onSelChanged: (Int) -> Unit = {},
+    onSwipeDown: () -> Unit = {},
+    onClock: () -> Unit = {},
+    onDate: () -> Unit = {},
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -129,7 +135,11 @@ fun HomeScreen(
 
     val sel = selIndex(rot.value)
     val selApp = slots.getOrNull(sel)?.let { byKey[it] }
-    LaunchedEffect(sel) { fired = false }
+    val selChanged = rememberUpdatedState(onSelChanged)
+    val editSlot = rememberUpdatedState(onEditSlot)
+    val openAll = rememberUpdatedState(onOpenAll)
+    val swipeDown = rememberUpdatedState(onSwipeDown)
+    LaunchedEffect(sel) { fired = false; selChanged.value(sel) }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         Image(
@@ -152,7 +162,19 @@ fun HomeScreen(
                 Modifier
                     .fillMaxSize()
                     .pointerInput(wPx, hPx) {
-                        detectTapGestures(onTap = { pos ->
+                        fun hitAt(pos: Offset): Int {
+                            val v = pos - pivot
+                            if (v.getDistance() > outerR) return -1
+                            val local = rotateVec(v, -rot.value) / k + Offset(SRC_CX, SRC_CY)
+                            return HOLES.indexOfFirst { (it - local).getDistance() < 100f }
+                        }
+                        detectTapGestures(onLongPress = { pos ->
+                            val hit = hitAt(pos)
+                            if (hit >= 0) {
+                                sound.play(GunSe.TAP, view)
+                                editSlot.value(hit)
+                            }
+                        }, onTap = { pos ->
                             val v = pos - pivot
                             if (v.getDistance() <= outerR) {
                                 val local = rotateVec(v, -rot.value) / k + Offset(SRC_CX, SRC_CY)
@@ -188,9 +210,14 @@ fun HomeScreen(
                         // 角速度を求めるための直近サンプル (時刻ms, 累積角度)
                         val samples = ArrayDeque<Pair<Long, Float>>()
                         var total = 0f
+                        var swipe = false
+                        var swipeDy = 0f
+                        val swipeMin = 72.dp.toPx()
                         detectDragGestures(
                             onDragStart = { p ->
                                 active = (p - pivot).getDistance() < outerR
+                                swipe = !active
+                                swipeDy = 0f
                                 lastAngle = angleOf(p - pivot)
                                 lastIdx = selIndex(rot.value)
                                 samples.clear()
@@ -198,6 +225,11 @@ fun HomeScreen(
                                 if (active) scope.launch { rot.stop() }
                             },
                             onDragEnd = {
+                                if (swipe) {
+                                    swipe = false
+                                    if (swipeDy > swipeMin) swipeDown.value()
+                                    else if (swipeDy < -swipeMin) { sound.play(GunSe.SWAP, view); openAll.value() }
+                                }
                                 if (active) {
                                     active = false
                                     val v = angularVelocity(samples)
@@ -210,7 +242,8 @@ fun HomeScreen(
                                     scope.launch { rot.animateTo(rotFor(selFloat(rot.value).roundToInt())) }
                                 }
                             },
-                            onDrag = { change, _ ->
+                            onDrag = { change, amount ->
+                                if (swipe) swipeDy += amount.y
                                 if (active) {
                                     change.consume()
                                     val a = angleOf(change.position - pivot)
@@ -286,7 +319,7 @@ fun HomeScreen(
                     modifier = Modifier.padding(top = 4.dp),
                 )
                 Text(
-                    text = if (fired) "▶ 起動" else "もう一度タップで起動\n親指で回して選択",
+                    text = if (fired) "▶ 起動" else "タップで起動 ・ 長押しで装填",
                     color = if (fired) Brass else Muted,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -301,7 +334,7 @@ fun HomeScreen(
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(start = 20.dp, top = 28.dp)
         ) {
-            Clock()
+            Clock(onClock, onDate)
         }
 
         // 左下ボタン
@@ -314,6 +347,7 @@ fun HomeScreen(
         ) {
             RoundButton("全") { sound.play(GunSe.SWAP, view); onOpenAll() }
             RoundButton("装") { sound.play(GunSe.TAP, view); onOpenLoadout() }
+            RoundButton("設") { sound.play(GunSe.TAP, view); onOpenSettings() }
         }
     }
 }
@@ -376,7 +410,7 @@ fun FontImage(res: Int, heightDp: Int) {
 }
 
 @Composable
-private fun Clock() {
+private fun Clock(onClock: () -> Unit, onDate: () -> Unit) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -386,7 +420,10 @@ private fun Clock() {
     }
     val time = now.format(DateTimeFormatter.ofPattern("HH:mm"))
     val date = now.format(DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.JAPAN))
-    Row(horizontalArrangement = Arrangement.spacedBy((-14).dp)) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy((-14).dp),
+        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClock),
+    ) {
         time.forEach { ch -> DIGITS[ch]?.let { FontImage(it, 76) } }
     }
     Text(
@@ -394,6 +431,9 @@ private fun Clock() {
         color = Color(0xFFC8CCD2),
         fontSize = 14.sp,
         style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 2f), 12f)),
-        modifier = Modifier.padding(start = 8.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onDate)
+            .padding(start = 8.dp, top = 2.dp, bottom = 6.dp, end = 8.dp),
     )
 }

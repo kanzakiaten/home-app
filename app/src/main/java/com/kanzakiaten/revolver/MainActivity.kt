@@ -1,6 +1,7 @@
 package com.kanzakiaten.revolver
 
 import android.content.Intent
+import android.content.pm.LauncherApps
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -15,19 +16,29 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 
-enum class Screen { Home, All, Loadout }
+enum class Screen { Home, All, Loadout, Settings }
 
 class MainActivity : ComponentActivity() {
     private lateinit var sound: GunSound
+    private lateinit var repo: AppRepository
+    private var callback: LauncherApps.Callback? = null
     private val screen = mutableStateOf(Screen.Home)
     private val reloadTick = mutableIntStateOf(0)
+    private val homeSel = mutableIntStateOf(0)
+    private val loadoutSlot = mutableStateOf<Int?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        sound = GunSound(this)
-        val repo = AppRepository(this)
+        val prefs = Prefs(this)
+        sound = GunSound(this).apply {
+            soundOn = prefs.soundOn
+            hapticOn = prefs.hapticOn
+            loudShot = prefs.loudShot
+        }
+        repo = AppRepository(this)
         val loadout = Loadout(this)
+        callback = repo.registerChanges { reloadTick.intValue = reloadTick.intValue + 1 }
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Brass, background = Bg, surface = Bg)) {
@@ -43,6 +54,7 @@ class MainActivity : ComponentActivity() {
                 val byKey = remember(apps) { apps.associateBy { it.key } }
                 val launch: (AppEntry) -> Unit = { repo.launch(it) }
                 val setSlots: (List<String?>) -> Unit = { slots = it; loadout.save(it) }
+                val goHome = { screen.value = Screen.Home }
 
                 when (screen.value) {
                     Screen.Home -> {
@@ -53,15 +65,31 @@ class MainActivity : ComponentActivity() {
                             sound = sound,
                             onLaunch = launch,
                             onOpenAll = { screen.value = Screen.All },
-                            onOpenLoadout = { screen.value = Screen.Loadout },
+                            onOpenLoadout = { loadoutSlot.value = null; screen.value = Screen.Loadout },
+                            onOpenSettings = { screen.value = Screen.Settings },
+                            onEditSlot = { loadoutSlot.value = it; screen.value = Screen.Loadout },
+                            onSelChanged = { homeSel.intValue = it },
+                            onSwipeDown = { SystemActions.expandNotifications(this@MainActivity) },
+                            onClock = { SystemActions.openAlarms(this@MainActivity) },
+                            onDate = { SystemActions.openCalendar(this@MainActivity) },
                         )
                     }
                     Screen.All -> AllAppsScreen(
                         apps = apps,
                         sound = sound,
                         onLaunch = launch,
-                        onBack = { screen.value = Screen.Home },
-                        onLoadout = { screen.value = Screen.Loadout },
+                        onBack = goHome,
+                        onLoadout = { loadoutSlot.value = null; screen.value = Screen.Loadout },
+                        homeSel = homeSel.intValue,
+                        onAssign = { a ->
+                            val n = slots.toMutableList()
+                            val at = n.indexOf(a.key)
+                            if (at >= 0) n[at] = null
+                            n[homeSel.intValue] = a.key
+                            setSlots(n)
+                        },
+                        onInfo = { repo.showInfo(it) },
+                        onUninstall = { SystemActions.uninstall(this@MainActivity, it.packageName) },
                     )
                     Screen.Loadout -> LoadoutScreen(
                         apps = apps,
@@ -69,16 +97,13 @@ class MainActivity : ComponentActivity() {
                         slots = slots,
                         onChange = setSlots,
                         sound = sound,
-                        onBack = { screen.value = Screen.Home },
+                        onBack = goHome,
+                        initialSlot = loadoutSlot.value,
                     )
+                    Screen.Settings -> SettingsScreen(prefs = prefs, sound = sound, onBack = goHome)
                 }
             }
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        reloadTick.intValue = reloadTick.intValue + 1
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -87,6 +112,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        callback?.let { repo.unregister(it) }
         sound.release()
         super.onDestroy()
     }

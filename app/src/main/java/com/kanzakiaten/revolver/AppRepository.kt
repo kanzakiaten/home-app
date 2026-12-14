@@ -74,6 +74,27 @@ class AppRepository(private val ctx: Context) {
         }
     }
 
+    fun showInfo(app: AppEntry) {
+        try {
+            launcherApps.startAppDetailsActivity(app.component, app.user, null, null)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun registerChanges(onChange: () -> Unit): LauncherApps.Callback {
+        val cb = object : LauncherApps.Callback() {
+            override fun onPackageRemoved(packageName: String?, user: UserHandle?) = onChange()
+            override fun onPackageAdded(packageName: String?, user: UserHandle?) = onChange()
+            override fun onPackageChanged(packageName: String?, user: UserHandle?) = onChange()
+            override fun onPackagesAvailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = onChange()
+            override fun onPackagesUnavailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = onChange()
+        }
+        launcherApps.registerCallback(cb, android.os.Handler(android.os.Looper.getMainLooper()))
+        return cb
+    }
+
+    fun unregister(cb: LauncherApps.Callback) = launcherApps.unregisterCallback(cb)
+
     private fun decodeScaled(res: Int, opts: BitmapFactory.Options): Bitmap {
         val b = BitmapFactory.decodeResource(ctx.resources, res, opts)
         return Bitmap.createScaledBitmap(b, iconSize, iconSize, true)

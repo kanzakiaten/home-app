@@ -1,6 +1,13 @@
 package com.kanzakiaten.revolver
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,11 +78,13 @@ private fun TopBar(left: String, onLeft: () -> Unit, right: String?, onRight: ()
 }
 
 @Composable
-private fun SearchField(q: String, onQ: (String) -> Unit) {
+private fun SearchField(q: String, onGo: () -> Unit = {}, onQ: (String) -> Unit) {
     OutlinedTextField(
         value = q,
         onValueChange = onQ,
         singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { onGo() }),
         placeholder = { Text("名前で探す", color = Muted) },
         shape = RoundedCornerShape(12.dp),
         colors = OutlinedTextFieldDefaults.colors(
@@ -91,6 +100,7 @@ private fun SearchField(q: String, onQ: (String) -> Unit) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AllAppsScreen(
     apps: List<AppEntry>,
@@ -98,8 +108,13 @@ fun AllAppsScreen(
     onLaunch: (AppEntry) -> Unit,
     onBack: () -> Unit,
     onLoadout: () -> Unit,
+    homeSel: Int = 0,
+    onAssign: (AppEntry) -> Unit = {},
+    onInfo: (AppEntry) -> Unit = {},
+    onUninstall: (AppEntry) -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
+    var menuFor by remember { mutableStateOf<String?>(null) }
     val view = LocalView.current
     var q by remember { mutableStateOf("") }
     val filtered = remember(q, apps) {
@@ -111,7 +126,9 @@ fun AllAppsScreen(
         TopBar("ホーム", onBack, "装填設定", onLoadout)
         Text("シリンダー交換", color = Ivory, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text("全アプリ ・ ${apps.size}本", color = Brass, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
-        SearchField(q) { q = it }
+        SearchField(q, onGo = {
+            filtered.firstOrNull()?.let { sound.play(GunSe.SHOT, view); onLaunch(it) }
+        }) { q = it }
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
             contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
@@ -119,10 +136,14 @@ fun AllAppsScreen(
             modifier = Modifier.weight(1f),
         ) {
             items(filtered, key = { it.key }) { a ->
+                Box {
                 Column(
                     Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { sound.play(GunSe.SHOT, view); onLaunch(a) }
+                        .combinedClickable(
+                            onClick = { sound.play(GunSe.SHOT, view); onLaunch(a) },
+                            onLongClick = { sound.play(GunSe.TAP, view); menuFor = a.key },
+                        )
                         .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -132,6 +153,25 @@ fun AllAppsScreen(
                         overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 2.dp, end = 2.dp),
                     )
+                }
+                DropdownMenu(
+                    expanded = menuFor == a.key,
+                    onDismissRequest = { menuFor = null },
+                    modifier = Modifier.background(PanelBg),
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("${homeSel + 1}番の薬室に装填", color = Ivory) },
+                        onClick = { menuFor = null; sound.play(GunSe.LOAD, view); onAssign(a) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("アプリ情報", color = Ivory) },
+                        onClick = { menuFor = null; onInfo(a) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("アンインストール", color = Color(0xFFE07A6A)) },
+                        onClick = { menuFor = null; onUninstall(a) },
+                    )
+                }
                 }
             }
         }
@@ -146,10 +186,13 @@ fun LoadoutScreen(
     onChange: (List<String?>) -> Unit,
     sound: GunSound,
     onBack: () -> Unit,
+    initialSlot: Int? = null,
 ) {
     BackHandler(onBack = onBack)
     val view = LocalView.current
-    var selSlot by remember { mutableIntStateOf(slots.indexOfFirst { it == null }.let { if (it < 0) 0 else it }) }
+    var selSlot by remember {
+        mutableIntStateOf(initialSlot ?: slots.indexOfFirst { it == null }.let { if (it < 0) 0 else it })
+    }
     var q by remember { mutableStateOf("") }
     val filtered = remember(q, apps) {
         if (q.isBlank()) apps else apps.filter { it.label.contains(q.trim(), ignoreCase = true) }

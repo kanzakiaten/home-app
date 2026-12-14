@@ -1,0 +1,136 @@
+package com.kanzakiaten.revolver
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable
+fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    var soundOn by remember { mutableStateOf(prefs.soundOn) }
+    var hapticOn by remember { mutableStateOf(prefs.hapticOn) }
+    var loud by remember { mutableStateOf(prefs.loudShot) }
+
+    Column(
+        Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars)
+            .padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            "‹ ホーム", color = Brass, fontSize = 15.sp,
+            modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onBack).padding(10.dp)
+        )
+        Text("設定", color = Ivory, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+
+        Section("音と振動")
+        ToggleRow("効果音", "回転・発射などの音（マナーモード中は鳴りません）", soundOn) {
+            soundOn = it; prefs.soundOn = it; sound.soundOn = it
+            sound.play(GunSe.TAP, view)
+        }
+        ToggleRow("振動", "1コマごとのカチッという手応え", hapticOn) {
+            hapticOn = it; prefs.hapticOn = it; sound.hapticOn = it
+            sound.play(GunSe.TAP, view)
+        }
+        ToggleRow("発射音を派手にする", "起動音をサプレッサーなしの銃声に", loud) {
+            loud = it; prefs.loudShot = it; sound.loudShot = it
+            sound.play(GunSe.SHOT, view)
+        }
+
+        Section("操作のヒント")
+        Hint("シリンダーを弾く", "勢いよくスワイプすると、ぐるぐる回ります")
+        Hint("薬室を長押し", "その薬室に入れるアプリを選べます")
+        Hint("画面を上にスワイプ", "全アプリ一覧（シリンダー交換）")
+        Hint("画面を下にスワイプ", "通知パネル")
+        Hint("時計 ・ 日付をタップ", "アラーム ・ カレンダー")
+        Hint("全アプリでアイコン長押し", "装填 ・ アプリ情報 ・ アンインストール")
+
+        Section("その他")
+        ActionRow("標準のホームアプリを変更") { SystemActions.openHomeSettings(ctx) }
+        Text(
+            "時計の数字：廻想体 ネクストユーピー（もじワク研究）",
+            color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 32.dp),
+        )
+    }
+}
+
+@Composable
+private fun Section(title: String) {
+    Text(title, color = Brass, fontSize = 13.sp, letterSpacing = 2.sp, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
+}
+
+@Composable
+private fun ToggleRow(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PanelBg)
+            .border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { onChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Ivory, fontSize = 15.sp)
+            Text(sub, color = Muted, fontSize = 12.sp)
+        }
+        Switch(
+            checked = checked, onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color(0xFF14110B), checkedTrackColor = Brass,
+                uncheckedThumbColor = Muted, uncheckedTrackColor = Color(0xFF22262C),
+            ),
+        )
+    }
+}
+
+@Composable
+private fun Hint(title: String, sub: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
+        Text(title, color = Ivory, fontSize = 14.sp, modifier = Modifier.weight(0.45f))
+        Text(sub, color = Muted, fontSize = 13.sp, modifier = Modifier.weight(0.55f))
+    }
+}
+
+@Composable
+private fun ActionRow(title: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).background(PanelBg)
+            .border(1.dp, Line, RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, color = Ivory, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text("›", color = Brass, fontSize = 20.sp)
+    }
+    Spacer(Modifier.height(2.dp))
+}

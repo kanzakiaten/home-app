@@ -1,0 +1,48 @@
+package com.kanzakiaten.revolver
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.AlarmClock
+
+class Prefs(ctx: Context) {
+    private val p = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    var soundOn: Boolean
+        get() = p.getBoolean("sound", true)
+        set(v) = p.edit().putBoolean("sound", v).apply()
+    var hapticOn: Boolean
+        get() = p.getBoolean("haptic", true)
+        set(v) = p.edit().putBoolean("haptic", v).apply()
+    var loudShot: Boolean
+        get() = p.getBoolean("loud", false)
+        set(v) = p.edit().putBoolean("loud", v).apply()
+}
+
+object SystemActions {
+    @SuppressLint("WrongConstant")
+    fun expandNotifications(ctx: Context) {
+        try {
+            val sb = ctx.getSystemService("statusbar") ?: return
+            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(sb)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun start(ctx: Context, intent: Intent) {
+        try {
+            ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun openAlarms(ctx: Context) = start(ctx, Intent(AlarmClock.ACTION_SHOW_ALARMS))
+
+    fun openCalendar(ctx: Context) =
+        start(ctx, Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR))
+
+    fun openHomeSettings(ctx: Context) = start(ctx, Intent(android.provider.Settings.ACTION_HOME_SETTINGS))
+
+    fun uninstall(ctx: Context, pkg: String) =
+        start(ctx, Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
+}
