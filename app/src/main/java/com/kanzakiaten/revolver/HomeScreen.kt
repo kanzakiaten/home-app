@@ -112,7 +112,7 @@ private val NUMS = listOf(
     R.drawable.num_6, R.drawable.num_7, R.drawable.num_8, R.drawable.num_9, R.drawable.num_10,
 )
 private const val NUM_RADIUS = 484f
-private const val NUM_HEIGHT = 60f
+private const val NUM_HEIGHT = 64f
 
 private val DIGITS = mapOf(
     '0' to R.drawable.digit_0, '1' to R.drawable.digit_1, '2' to R.drawable.digit_2,

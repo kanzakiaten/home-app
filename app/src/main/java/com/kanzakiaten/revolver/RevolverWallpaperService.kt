@@ -104,7 +104,7 @@ class RevolverWallpaperService : WallpaperService() {
                         val a = Math.toRadians(-90.0 + 36.0 * i + angle)
                         val px = cx + 484f * k * cos(a).toFloat()
                         val py = cy + 484f * k * sin(a).toFloat()
-                        val nh = 60f * k
+                        val nh = 64f * k
                         val nw = nh * nb.width / nb.height
                         c.drawBitmap(nb, null, RectF(px - nw / 2f, py - nh / 2f, px + nw / 2f, py + nh / 2f), paint)
                     }
