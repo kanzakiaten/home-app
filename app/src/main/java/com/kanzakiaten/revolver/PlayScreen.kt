@@ -54,6 +54,25 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+private data class Casing(val x0: Float, val y0: Float, val vx: Float, val vy: Float, val spin: Float, val a0: Float, val t0: Float)
+
+// 横から見た薬莢を描く
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCasing(center: Offset, angle: Float, len: Float, wid: Float) {
+    rotate(angle, center) {
+        val left = center.x - len / 2f
+        val top = center.y - wid / 2f
+        val brass = Brush.verticalGradient(
+            listOf(Color(0xFFFBE9B8), Color(0xFFD7AE62), Color(0xFF9A6E2E), Color(0xFF6B4A1C)),
+            startY = top, endY = top + wid,
+        )
+        drawRoundRect(brass, Offset(left + len * 0.09f, top), Size(len * 0.91f, wid), CornerRadius(wid * 0.14f))
+        drawRoundRect(brass, Offset(left, top - wid * 0.07f), Size(len * 0.09f, wid * 1.14f), CornerRadius(wid * 0.1f))
+        drawRect(Color(0xFF4A3212), Offset(left + len * 0.09f, top + wid * 0.04f), Size(len * 0.035f, wid * 0.92f))
+        drawOval(Color(0xFF241806), Offset(left + len * 0.955f, top + wid * 0.1f), Size(len * 0.07f, wid * 0.8f))
+        drawRect(Color.White.copy(alpha = 0.35f), Offset(left + len * 0.15f, top + wid * 0.16f), Size(len * 0.76f, wid * 0.08f))
+    }
+}
+
 private data class Lane(val y: Float, val speed: Float, val phase: Float, val size: Float)
 
 private val LANES = listOf(
@@ -74,10 +93,10 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
     var score by remember { mutableIntStateOf(0) }
     var best by remember { mutableIntStateOf(0) }
     // 薬室ごとの装填状態（上の位置で撃つ・込める）
-    // 0 = 空, 1 = 実包, 2 = 撃ち終わった薬莢
+    // 0 = 空, 1 = 実包
     val loaded = remember { mutableStateListOf(*Array(10) { 1 }) }
     val liveImg: ImageBitmap = ImageBitmap.imageResource(R.drawable.cartridge_live)
-    val spentImg: ImageBitmap = ImageBitmap.imageResource(R.drawable.cartridge_spent)
+    val casings = remember { mutableStateListOf<Casing>() }
     val cylRot = remember { androidx.compose.animation.core.Animatable(0f) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var flashAt by remember { mutableStateOf<Offset?>(null) }
@@ -116,14 +135,7 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                 val now = android.os.SystemClock.uptimeMillis()
                 val quiet = now - lastPassSound <= 30L
                 if (!quiet) lastPassSound = now
-                if (loaded[top] == 2) {
-                    // 撃ち殻を排莢してから込める
-                    loaded[top] = 1
-                    if (!quiet) {
-                        sound.play(GunSe.EJECT, view)
-                        view.postDelayed({ sound.play(GunSe.LOAD) }, 120L)
-                    }
-                } else if (loaded[top] == 0) {
+                if (loaded[top] == 0) {
                     loaded[top] = 1
                     if (!quiet) sound.play(GunSe.LOAD, view)
                 } else if (!quiet) {
@@ -153,8 +165,24 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                             if (loaded[top] != 1) {
                                 sound.play(GunSe.DRY, view)
                             } else {
-                                loaded[top] = 2
+                                loaded[top] = 0
                                 sound.play(GunSe.SHOT, view)
+                                // 排莢: 薬莢が上の薬室から飛び出す
+                                val kk = cylD / SRC_SIZE
+                                val gx = cylC.x
+                                val gy = cylC.y - 352f * kk
+                                val rnd = java.util.Random()
+                                casings.add(
+                                    Casing(
+                                        gx, gy,
+                                        vx = (500f + rnd.nextFloat() * 500f) * (if (rnd.nextBoolean()) 1f else -1f),
+                                        vy = -(1500f + rnd.nextFloat() * 500f),
+                                        spin = (700f + rnd.nextFloat() * 700f) * (if (rnd.nextBoolean()) 1f else -1f),
+                                        a0 = -90f, t0 = time,
+                                    )
+                                )
+                                if (casings.size > 8) casings.removeAt(0)
+                                view.postDelayed({ sound.play(GunSe.EJECT) }, 60L)
                                 flashAt = p
                                 flashTime = time
                                 var hit = false
@@ -301,7 +329,7 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                     if (st != 0) {
                         val c = cylC + (hp - Offset(SRC_CX, SRC_CY)) * k
                         val hr = 93f * k
-                        val img = if (st == 1) liveImg else spentImg
+                        val img = liveImg
                         val sz = (hr * 1.72f).roundToInt()
                         drawCircle(Color(0xAA000000), radius = hr * 0.9f, center = c + Offset(0f, 4f))
                         drawImage(
@@ -311,6 +339,17 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                             filterQuality = FilterQuality.High,
                         )
                     }
+                }
+            }
+            // 飛んでいく薬莢
+            val kk2 = cylD / SRC_SIZE
+            casings.forEach { cs ->
+                val t = time - cs.t0
+                if (t in 0f..2.0f) {
+                    val x = cs.x0 + cs.vx * t
+                    val y = cs.y0 + cs.vy * t + 0.5f * 4200f * t * t
+                    val pop = (0.55f + t / 0.08f * 0.45f).coerceAtMost(1f)
+                    drawCasing(Offset(x, y), cs.a0 + cs.spin * t, 230f * kk2 * pop, 100f * kk2 * pop)
                 }
             }
             // 装填・発射位置の目印（真上）
