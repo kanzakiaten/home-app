@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
 import kotlinx.coroutines.launch
 import kotlin.math.atan2
 import kotlin.math.roundToInt
@@ -71,7 +73,8 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
     var time by remember { mutableFloatStateOf(0f) }
     var score by remember { mutableIntStateOf(0) }
     var best by remember { mutableIntStateOf(0) }
-    var rounds by remember { mutableIntStateOf(10) }
+    // 薬室ごとの装填状態（上の位置で撃つ・込める）
+    val loaded = remember { mutableStateListOf(*Array(10) { true }) }
     val cylRot = remember { androidx.compose.animation.core.Animatable(0f) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var flashAt by remember { mutableStateOf<Offset?>(null) }
@@ -80,6 +83,11 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
     val downUntil = remember { mutableStateListOf(0f, 0f, 0f) }
     val holes = remember { mutableStateListOf<Offset>() }
     var lastChamber by remember { mutableIntStateOf(0) }
+    // 真上にある薬室の番号
+    fun topIndex(angle: Float): Int {
+        val r = (-angle / 36f).roundToInt()
+        return ((r % 10) + 10) % 10
+    }
     var lastPassSound by remember { mutableStateOf(0L) }
 
     LaunchedEffect(Unit) {
@@ -98,20 +106,18 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
         val cylC = Offset(w / 2f, h + cylD * 0.08f)
 
         fun onChamberPass(angle: Float) {
-            val idx = kotlin.math.floor(angle / 36f).toInt()
-            if (idx != lastChamber) {
-                lastChamber = idx
+            val step = (-angle / 36f).roundToInt()
+            if (step != lastChamber) {
+                lastChamber = step
+                val top = topIndex(angle)
                 val now = android.os.SystemClock.uptimeMillis()
-                if (now - lastPassSound > 30L) {
-                    lastPassSound = now
-                    if (rounds < 10) {
-                        rounds += 1
-                        sound.play(GunSe.LOAD, view)
-                    } else {
-                        sound.play(GunSe.TICK, view)
-                    }
-                } else if (rounds < 10) {
-                    rounds += 1
+                val quiet = now - lastPassSound <= 30L
+                if (!quiet) lastPassSound = now
+                if (!loaded[top]) {
+                    loaded[top] = true
+                    if (!quiet) sound.play(GunSe.LOAD, view)
+                } else if (!quiet) {
+                    sound.play(GunSe.TICK, view)
                 }
             }
         }
@@ -127,10 +133,17 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                 .pointerInput(w, h) {
                     detectTapGestures(onTap = { p ->
                         if (p.y < rangeBottom) {
-                            if (rounds <= 0) {
+                            // 撃鉄を起こすとシリンダーが1つ進み、上に来た薬室を撃つ
+                            val cur = cylRot.value
+                            val base = (cur / 36f).roundToInt() * 36f
+                            val next = base - 36f
+                            val top = topIndex(next)
+                            lastChamber = (-next / 36f).roundToInt()
+                            scope.launch { cylRot.animateTo(next, tween(90, easing = FastOutSlowInEasing)) }
+                            if (!loaded[top]) {
                                 sound.play(GunSe.DRY, view)
                             } else {
-                                rounds -= 1
+                                loaded[top] = false
                                 sound.play(GunSe.SHOT, view)
                                 view.postDelayed({ sound.play(GunSe.EJECT) }, 240L)
                                 flashAt = p
@@ -275,7 +288,7 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                     filterQuality = FilterQuality.High,
                 )
                 HOLES.forEachIndexed { i, hp ->
-                    if (i < rounds) {
+                    if (loaded[i]) {
                         val c = cylC + (hp - Offset(SRC_CX, SRC_CY)) * k
                         val hr = 93f * k
                         drawCircle(Color(0xFF6B4A1C), radius = hr * 0.86f, center = c)
@@ -291,18 +304,12 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                     }
                 }
             }
-            // 残弾
-            val bw = w * 0.032f
-            val bh = bw * 2.6f
-            val startX = w * 0.06f
-            val by = h * 0.11f
-            for (i in 0 until 10) {
-                val x = startX + i * (bw * 1.6f)
-                val loaded = i < rounds
-                val body = if (loaded) Brass else Color(0xFF2A2E35)
-                drawRoundRect(body, Offset(x, by + bh * 0.3f), Size(bw, bh * 0.7f), CornerRadius(bw * 0.15f))
-                drawOval(if (loaded) Color(0xFF8A8F96) else Color(0xFF22262C), Offset(x, by), Size(bw, bh * 0.6f))
+            // 装填・発射位置の目印（真上）
+            val gate = cylC + Offset(0f, -352f * k - 93f * k - 18f)
+            val tri = androidx.compose.ui.graphics.Path().apply {
+                moveTo(gate.x - 16f, gate.y - 14f); lineTo(gate.x + 16f, gate.y - 14f); lineTo(gate.x, gate.y + 8f); close()
             }
+            drawPath(tri, BrassLight)
         }
 
         Row(
@@ -329,14 +336,6 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                     )
                 }
             }
-        }
-        if (rounds == 0) {
-            Text(
-                "弾切れ ・ 下のシリンダーを回して装填",
-                color = Ivory, fontSize = 13.sp,
-                modifier = Modifier.align(Alignment.Center).padding(top = 120.dp)
-                    .background(Color(0xCC0A0C0F)).padding(horizontal = 14.dp, vertical = 8.dp),
-            )
         }
     }
 }
