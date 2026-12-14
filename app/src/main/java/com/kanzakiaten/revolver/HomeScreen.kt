@@ -168,7 +168,7 @@ fun HomeScreen(
             val pivot = Offset(wPx, hPx)
             val k = (wPx * 602f / 390f) / SRC_SIZE
             val outerR = 600f * k
-            val panelTop = maxHeight * 0.555f
+            val panelTop = maxHeight * 0.44f
 
             Canvas(
                 Modifier
