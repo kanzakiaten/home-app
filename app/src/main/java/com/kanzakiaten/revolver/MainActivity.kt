@@ -21,7 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 
-enum class Screen { Home, All, Loadout, Settings, News }
+enum class Screen { Home, All, Loadout, Settings, News, Play }
 
 class MainActivity : ComponentActivity() {
     private lateinit var sound: GunSound
@@ -147,6 +147,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onSwipeRight = { screen.value = Screen.News },
+                                onSwipeLeft = { screen.value = Screen.Play },
                                 level = lvl,
                                 title = if (lvl == 0) "シリンダー選択" else "No.${og + 1}  ${groups[og].name}",
                                 hint = if (lvl == 0) "タップで開く ・ 長押しで編集" else "タップで起動 ・ 戻るでシリンダー選択",
@@ -190,6 +191,7 @@ class MainActivity : ComponentActivity() {
                         )
                         Screen.Settings -> SettingsScreen(prefs = prefs, sound = sound, onBack = goHome)
                         Screen.News -> NewsScreen(sound = sound, onBack = goHome)
+                        Screen.Play -> PlayScreen(sound = sound, onBack = goHome)
                     }
                 }
             }

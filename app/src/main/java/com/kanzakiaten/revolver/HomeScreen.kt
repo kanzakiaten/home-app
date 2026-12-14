@@ -142,6 +142,7 @@ fun HomeScreen(
     badges: Map<String, Int> = emptyMap(),
     onDoubleTapEmpty: () -> Unit = {},
     onSwipeRight: () -> Unit = {},
+    onSwipeLeft: () -> Unit = {},
     level: Int = 1,
     title: String = "",
     hint: String = "",
@@ -173,6 +174,7 @@ fun HomeScreen(
     val openSettings = rememberUpdatedState(onOpenSettings)
     val doubleTapEmpty = rememberUpdatedState(onDoubleTapEmpty)
     val swipeRight = rememberUpdatedState(onSwipeRight)
+    val swipeLeft = rememberUpdatedState(onSwipeLeft)
     val badgePaint = remember {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.rgb(20, 17, 11)
@@ -315,6 +317,7 @@ fun HomeScreen(
                                     swipe = false
                                     if (kotlin.math.abs(swipeDx) > kotlin.math.abs(swipeDy)) {
                                         if (swipeDx > swipeMin) { sound.play(GunSe.TAP, view); swipeRight.value() }
+                                        else if (swipeDx < -swipeMin) { sound.play(GunSe.COCK, view); swipeLeft.value() }
                                     } else if (swipeDy > swipeMin) swipeDown.value()
                                     else if (swipeDy < -swipeMin) { sound.play(GunSe.SWAP, view); openAll.value() }
                                 }
