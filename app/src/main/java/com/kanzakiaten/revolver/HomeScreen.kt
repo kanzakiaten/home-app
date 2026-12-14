@@ -96,12 +96,14 @@ internal val HOLES = listOf(
 )
 
 // 選択位置は左上(-135°)。薬室iの角度 = -90 + 36i + rot
-private fun selFloat(rot: Float) = (-45f - rot) / 36f
+// 選択位置: リボルバーは左上(-135°)、ホイールは真上(-90°)
+private var selOffset = -45f
+private fun selFloat(rot: Float) = (selOffset - rot) / 36f
 private fun selIndex(rot: Float): Int {
     val r = selFloat(rot).roundToInt()
     return ((r % CHAMBERS) + CHAMBERS) % CHAMBERS
 }
-private fun rotFor(selUnwrapped: Int) = -45f - 36f * selUnwrapped
+private fun rotFor(selUnwrapped: Int) = selOffset - 36f * selUnwrapped
 
 private fun angleOf(v: Offset): Float = Math.toDegrees(atan2(v.y.toDouble(), v.x.toDouble())).toFloat()
 private fun rotateVec(v: Offset, deg: Float): Offset {
@@ -127,6 +129,58 @@ private val DIGITS = mapOf(
     '火' to R.drawable.glyph_ka, '水' to R.drawable.glyph_sui, '木' to R.drawable.glyph_moku,
     '金' to R.drawable.glyph_kin, '土' to R.drawable.glyph_do,
 )
+
+// B案: 車のホイール
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawWheel(c: Offset, rot: Float, w: Float) {
+    val ro = w * 0.615f
+    val ri = w * 0.446f
+    drawCircle(Color(0xFF141517), ro, c)
+    withTransform({ rotate(rot, c) }) {
+        for (j in 0 until 72) {
+            withTransform({ rotate(j * 5f, c) }) {
+                drawRect(
+                    if (j % 2 == 0) Color(0xFF2A2C31) else Color(0xFF0E0F11),
+                    Offset(c.x - w * 0.013f, c.y - ro),
+                    androidx.compose.ui.geometry.Size(w * 0.026f, w * 0.055f),
+                )
+            }
+        }
+    }
+    drawCircle(Color(0xFF2E3035), ro - w * 0.058f, c, style = Stroke(w * 0.006f))
+    drawCircle(
+        Brush.radialGradient(
+            0f to Color(0xFF1C1E22), 0.78f to Color(0xFF34373C), 0.85f to Color(0xFFD9DDE2),
+            0.92f to Color(0xFF8A9098), 1f to Color(0xFF2A2C30),
+            center = c, radius = ri,
+        ),
+        ri, c,
+    )
+    withTransform({ rotate(rot, c) }) {
+        for (j in 0 until 5) {
+            withTransform({ rotate(36f + 72f * j, c) }) {
+                drawRoundRect(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFF5E636A), Color(0xFFD2D6DB), Color(0xFF5E636A)),
+                        startX = c.x - w * 0.032f, endX = c.x + w * 0.032f,
+                    ),
+                    Offset(c.x - w * 0.032f, c.y - ri * 0.9f),
+                    androidx.compose.ui.geometry.Size(w * 0.064f, ri * 0.9f),
+                    androidx.compose.ui.geometry.CornerRadius(w * 0.032f),
+                )
+            }
+        }
+    }
+    drawCircle(
+        Brush.radialGradient(listOf(Color(0xFFE2E5E9), Color(0xFF6F757D)), center = c - Offset(w * 0.02f, w * 0.02f), radius = w * 0.11f),
+        w * 0.09f, c,
+    )
+    drawCircle(Color(0xFFFF6B4A), w * 0.09f, c, style = Stroke(w * 0.009f))
+    val top = c.y - ro - w * 0.012f
+    val tri = androidx.compose.ui.graphics.Path().apply {
+        moveTo(c.x - w * 0.032f, top - w * 0.048f); lineTo(c.x + w * 0.032f, top - w * 0.048f); lineTo(c.x, top); close()
+    }
+    drawPath(tri, Color(0xFFFF6B4A))
+}
 
 data class FlyingIcon(val icon: ImageBitmap, val x0: Float, val y0: Float, val vx: Float, val vy: Float, val spin: Float, val t0: Float)
 
@@ -158,10 +212,13 @@ fun HomeScreen(
     onSpinConsumed: (Int) -> Unit = {},
     onBackLevel: () -> Unit = {},
     shakeEnabled: Boolean = true,
+    wheel: Boolean = false,
 ) {
+    selOffset = if (wheel) 0f else -45f
     val view = LocalView.current
     val scope = rememberCoroutineScope()
-    val rot = remember { Animatable(rotFor(initialSel)) }
+    val rot = remember(wheel) { Animatable(rotFor(initialSel)) }
+    val chamberPosHolder = remember { arrayOfNulls<(Int) -> Offset>(1) }
     val cyl: ImageBitmap = ImageBitmap.imageResource(R.drawable.cylinder)
     val numbers: List<ImageBitmap> = NUMS.map { ImageBitmap.imageResource(it) }
     val itemsState = rememberUpdatedState(items)
@@ -250,7 +307,7 @@ fun HomeScreen(
                         val it0 = itemsState.value.getOrNull(i)
                         if (shown[i] && it0 != null) {
                             shown[i] = false
-                            val pos = pivotForFx + rotateVec((HOLES[i] - Offset(SRC_CX, SRC_CY)) * kForFx, rotForFx.value)
+                            val pos = chamberPosHolder[0]?.invoke(i) ?: pivotForFx
                             flying.add(
                                 FlyingIcon(
                                     it0.icon, pos.x, pos.y,
@@ -312,9 +369,17 @@ fun HomeScreen(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wPx = constraints.maxWidth.toFloat()
             val hPx = constraints.maxHeight.toFloat()
-            val pivot = Offset(wPx, hPx)
+            val pivot = if (wheel) Offset(wPx / 2f, hPx - 4f) else Offset(wPx, hPx)
             val k = (wPx * 602f / 390f) / SRC_SIZE
-            val outerR = 600f * k
+            val outerR = if (wheel) wPx * 0.615f else 600f * k
+            val iconPxG = if (wheel) wPx * 0.15f else ICON_SRC * k
+            fun chamberLocal(i: Int): Offset = if (wheel) {
+                val a = Math.toRadians(-90.0 + 36.0 * i)
+                Offset((wPx * 0.53f * cos(a)).toFloat(), (wPx * 0.53f * sin(a)).toFloat())
+            } else {
+                (HOLES[i] - Offset(SRC_CX, SRC_CY)) * k
+            }
+            chamberPosHolder[0] = { i -> pivot + rotateVec(chamberLocal(i), rot.value) }
             pivotForFx = pivot
             kForFx = k
             val panelTop = maxHeight * 0.44f
@@ -322,12 +387,13 @@ fun HomeScreen(
             Canvas(
                 Modifier
                     .fillMaxSize()
-                    .pointerInput(wPx, hPx) {
+                    .pointerInput(wPx, hPx, wheel) {
                         fun hitAt(pos: Offset): Int {
                             val v = pos - pivot
                             if (v.getDistance() > outerR) return -1
-                            val local = rotateVec(v, -rot.value) / k + Offset(SRC_CX, SRC_CY)
-                            return HOLES.indexOfFirst { (it - local).getDistance() < 100f }
+                            return (0 until CHAMBERS).indexOfFirst {
+                                (pivot + rotateVec(chamberLocal(it), rot.value) - pos).getDistance() < iconPxG * 0.62f
+                            }
                         }
                         var lastEmptyTap = 0L
                         detectTapGestures(onLongPress = { pos ->
@@ -351,8 +417,7 @@ fun HomeScreen(
                                 }
                             }
                             if (v.getDistance() <= outerR) {
-                                val local = rotateVec(v, -rot.value) / k + Offset(SRC_CX, SRC_CY)
-                                val hit = HOLES.indexOfFirst { (it - local).getDistance() < 100f }
+                                val hit = hitAt(pos)
                                 if (hit >= 0) {
                                     val cur = selIndex(rot.value)
                                     if (hit == cur) {
@@ -360,8 +425,8 @@ fun HomeScreen(
                                         if (item != null) {
                                             fired = true
                                             val lvl = levelState.value
-                                            val c = pivot + rotateVec((HOLES[hit] - Offset(SRC_CX, SRC_CY)) * k, rot.value)
-                                            val half = ICON_SRC * k / 2f
+                                            val c = pivot + rotateVec(chamberLocal(hit), rot.value)
+                                            val half = iconPxG / 2f
                                             val rect = android.graphics.Rect(
                                                 (c.x - half).roundToInt(), (c.y - half).roundToInt(),
                                                 (c.x + half).roundToInt(), (c.y + half).roundToInt(),
@@ -397,7 +462,7 @@ fun HomeScreen(
                             }
                         })
                     }
-                    .pointerInput(wPx, hPx) {
+                    .pointerInput(wPx, hPx, wheel) {
                         var active = false
                         var lastAngle = 0f
                         var lastIdx = 0
@@ -469,6 +534,9 @@ fun HomeScreen(
                 val dst = (SRC_SIZE * k).roundToInt()
                 val sw = swing.value
                 val swingOff = Offset(sw * size.width * 0.10f, sw * size.width * 0.07f)
+                if (wheel) {
+                    drawWheel(pivot + swingOff, r, size.width)
+                } else {
                 withTransform({ translate(swingOff.x, swingOff.y); rotate(r, pivot) }) {
                     drawImage(
                         image = cyl,
@@ -491,13 +559,14 @@ fun HomeScreen(
                         filterQuality = FilterQuality.High,
                     )
                 }
-                val iconPx = ICON_SRC * k
+                }
+                val iconPx = iconPxG
                 val iconSize = IntSize(iconPx.roundToInt(), iconPx.roundToInt())
                 val curSel = selIndex(r)
-                HOLES.forEachIndexed { i, h ->
-                    val p = pivot + swingOff + rotateVec((h - Offset(SRC_CX, SRC_CY)) * k, r)
+                for (i in 0 until CHAMBERS) {
+                    val p = pivot + swingOff + rotateVec(chamberLocal(i), r)
                     if (i == curSel) {
-                        drawCircle(Color(0x55E2BE7A), radius = iconPx / 2f + 18f, center = p)
+                        drawCircle(if (wheel) Color(0x66FF6B4A) else Color(0x55E2BE7A), radius = iconPx / 2f + 18f, center = p)
                         drawCircle(BrassLight, radius = iconPx / 2f + 2f, center = p, style = Stroke(width = 5f))
                     }
                     val item = items.getOrNull(i)?.takeIf { shown[i] }
@@ -616,7 +685,10 @@ fun HomeScreen(
             Modifier
                 .align(Alignment.BottomStart)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(start = 16.dp, bottom = 28.dp),
+                .padding(
+                    start = 16.dp,
+                    bottom = if (wheel) (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.64f).dp else 28.dp,
+                ),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             MetalButton(R.drawable.btn_apps, R.drawable.cap_apps, "アプリ一覧") { sound.play(GunSe.SWAP, view); onOpenAll() }

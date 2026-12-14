@@ -14,6 +14,9 @@ class Prefs(ctx: Context) {
     var hapticOn: Boolean
         get() = p.getBoolean("haptic", true)
         set(v) = p.edit().putBoolean("haptic", v).apply()
+    var homeStyle: String
+        get() = p.getString("style", "revolver") ?: "revolver"
+        set(v) = p.edit().putString("style", v).apply()
     var shakeOn: Boolean
         get() = p.getBoolean("shake", true)
         set(v) = p.edit().putBoolean("shake", v).apply()

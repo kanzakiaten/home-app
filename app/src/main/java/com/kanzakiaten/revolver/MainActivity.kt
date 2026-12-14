@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
     private val consumedToken = mutableIntStateOf(0)
     private val loadoutGroup = mutableIntStateOf(0)
     private val loadoutSlot = mutableStateOf<Int?>(null)
+    private val homeStyle = mutableStateOf("revolver")
 
     private fun setLevel(l: Int) {
         if (level.intValue != l) {
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val prefs = Prefs(this)
+        homeStyle.value = prefs.homeStyle
         sound = GunSound(this).apply {
             soundOn = prefs.soundOn
             hapticOn = prefs.hapticOn
@@ -149,7 +151,11 @@ class MainActivity : ComponentActivity() {
                                 onSwipeRight = { screen.value = Screen.News },
                                 onSwipeLeft = { screen.value = Screen.Play },
                                 level = lvl,
-                                title = if (lvl == 0) "シリンダー選択" else "No.${og + 1}  ${groups[og].name}",
+                                title = if (homeStyle.value == "wheel") {
+                                    if (lvl == 0) "GEAR SELECT" else "GEAR ${og + 1}  ${groups[og].name}"
+                                } else {
+                                    if (lvl == 0) "シリンダー選択" else "No.${og + 1}  ${groups[og].name}"
+                                },
                                 hint = if (lvl == 0) "タップで開く ・ 長押しで編集" else "タップで起動 ・ 戻るでシリンダー選択",
                                 initialSel = if (lvl == 0) groupSel.intValue else appSel[og],
                                 spinToken = spinToken.intValue,
@@ -157,6 +163,7 @@ class MainActivity : ComponentActivity() {
                                 onSpinConsumed = { consumedToken.intValue = it },
                                 onBackLevel = { setLevel(0) },
                                 shakeEnabled = prefs.shakeOn,
+                                wheel = homeStyle.value == "wheel",
                             )
                         }
                         Screen.All -> AllAppsScreen(
@@ -190,7 +197,7 @@ class MainActivity : ComponentActivity() {
                             initialGroup = loadoutGroup.intValue,
                             initialSlot = loadoutSlot.value,
                         )
-                        Screen.Settings -> SettingsScreen(prefs = prefs, sound = sound, onBack = goHome)
+                        Screen.Settings -> SettingsScreen(prefs = prefs, sound = sound, onBack = goHome, onStyle = { homeStyle.value = it })
                         Screen.News -> NewsScreen(sound = sound, onBack = goHome)
                         Screen.Play -> PlayScreen(sound = sound, onBack = goHome)
                     }
