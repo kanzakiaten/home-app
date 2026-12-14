@@ -82,11 +82,11 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // シリンダー画像(1254px)上の座標
-private const val SRC_SIZE = 1254f
-private const val SRC_CX = 621f
-private const val SRC_CY = 619f
+internal const val SRC_SIZE = 1254f
+internal const val SRC_CX = 621f
+internal const val SRC_CY = 619f
 private const val ICON_SRC = 180f
-private val HOLES = listOf(
+internal val HOLES = listOf(
     Offset(622f, 272f), Offset(834f, 341f), Offset(963f, 522f), Offset(957f, 739f), Offset(820f, 907f),
     Offset(619f, 967f), Offset(418f, 905f), Offset(284f, 737f), Offset(278f, 521f), Offset(407f, 342f),
 )

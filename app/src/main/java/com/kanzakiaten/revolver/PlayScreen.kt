@@ -44,6 +44,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.core.spring
+import kotlinx.coroutines.launch
 import kotlin.math.atan2
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -69,12 +72,15 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
     var score by remember { mutableIntStateOf(0) }
     var best by remember { mutableIntStateOf(0) }
     var rounds by remember { mutableIntStateOf(10) }
-    var cylRot by remember { mutableFloatStateOf(0f) }
+    val cylRot = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var flashAt by remember { mutableStateOf<Offset?>(null) }
     var flashTime by remember { mutableFloatStateOf(-10f) }
     var lastPoints by remember { mutableIntStateOf(0) }
     val downUntil = remember { mutableStateListOf(0f, 0f, 0f) }
     val holes = remember { mutableStateListOf<Offset>() }
+    var lastChamber by remember { mutableIntStateOf(0) }
+    var lastPassSound by remember { mutableStateOf(0L) }
 
     LaunchedEffect(Unit) {
         val start = withFrameNanos { it }
@@ -90,6 +96,25 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
         val baseR = w * 0.12f
         val cylD = w * 1.05f
         val cylC = Offset(w / 2f, h + cylD * 0.08f)
+
+        fun onChamberPass(angle: Float) {
+            val idx = kotlin.math.floor(angle / 36f).toInt()
+            if (idx != lastChamber) {
+                lastChamber = idx
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now - lastPassSound > 30L) {
+                    lastPassSound = now
+                    if (rounds < 10) {
+                        rounds += 1
+                        sound.play(GunSe.LOAD, view)
+                    } else {
+                        sound.play(GunSe.TICK, view)
+                    }
+                } else if (rounds < 10) {
+                    rounds += 1
+                }
+            }
+        }
 
         fun targetPos(i: Int, t: Float): Offset {
             val l = LANES[i]
@@ -142,15 +167,35 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                 .pointerInput(w, h) {
                     var active = false
                     var lastA = 0f
-                    var acc = 0f
+                    val samples = ArrayDeque<Pair<Long, Float>>()
+                    var total = 0f
                     detectDragGestures(
                         onDragStart = { p ->
-                            active = p.y >= rangeBottom
+                            active = p.y >= rangeBottom - 40f
                             val v = p - cylC
                             lastA = Math.toDegrees(atan2(v.y, v.x).toDouble()).toFloat()
-                            acc = 0f
+                            samples.clear(); total = 0f
+                            if (active) scope.launch { cylRot.stop() }
                         },
-                        onDragEnd = { active = false },
+                        onDragEnd = {
+                            if (active) {
+                                active = false
+                                val v = if (samples.size < 2) 0f else {
+                                    val (t0, a0) = samples.first(); val (t1, a1) = samples.last()
+                                    ((a1 - a0) / ((t1 - t0).coerceAtLeast(1L) / 1000f)).coerceIn(-4000f, 4000f)
+                                }
+                                scope.launch {
+                                    if (kotlin.math.abs(v) > 300f) {
+                                        cylRot.animateDecay(v, exponentialDecay(frictionMultiplier = 0.5f)) {
+                                            onChamberPass(value)
+                                        }
+                                    }
+                                    val target = (cylRot.value / 36f).roundToInt() * 36f
+                                    cylRot.animateTo(target, spring(dampingRatio = 0.5f, stiffness = 600f))
+                                    sound.play(GunSe.LOCK, view)
+                                }
+                            }
+                        },
                         onDragCancel = { active = false },
                     ) { change, _ ->
                         if (active) {
@@ -161,17 +206,12 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                             if (d > 180f) d -= 360f
                             if (d < -180f) d += 360f
                             lastA = a
-                            cylRot += d
-                            acc += kotlin.math.abs(d)
-                            while (acc >= 36f) {
-                                acc -= 36f
-                                if (rounds < 10) {
-                                    rounds += 1
-                                    sound.play(GunSe.LOAD, view)
-                                } else {
-                                    sound.play(GunSe.TICK, view)
-                                }
-                            }
+                            total += d
+                            samples.addLast(change.uptimeMillis to total)
+                            while (samples.size > 2 && change.uptimeMillis - samples.first().first > 100L) samples.removeFirst()
+                            val nv = cylRot.value + d
+                            scope.launch { cylRot.snapTo(nv) }
+                            onChamberPass(nv)
                         }
                     }
                 }
@@ -223,15 +263,33 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                 )
                 drawCircle(Color.White.copy(alpha = 0.08f * k), radius = w * 2f, center = fa)
             }
-            // 装填用シリンダー（下）
-            val dst = cylD.roundToInt()
-            rotate(cylRot, cylC) {
+            // 装填用シリンダー（下）: 込めた弾が薬室に見える
+            val k = cylD / SRC_SIZE
+            val dst = (SRC_SIZE * k).roundToInt()
+            val r = cylRot.value
+            rotate(r, cylC) {
                 drawImage(
                     cyl,
-                    dstOffset = IntOffset((cylC.x - cylD / 2f).roundToInt(), (cylC.y - cylD / 2f).roundToInt()),
+                    dstOffset = IntOffset((cylC.x - SRC_CX * k).roundToInt(), (cylC.y - SRC_CY * k).roundToInt()),
                     dstSize = IntSize(dst, dst),
                     filterQuality = FilterQuality.High,
                 )
+                HOLES.forEachIndexed { i, hp ->
+                    if (i < rounds) {
+                        val c = cylC + (hp - Offset(SRC_CX, SRC_CY)) * k
+                        val hr = 93f * k
+                        drawCircle(Color(0xFF6B4A1C), radius = hr * 0.86f, center = c)
+                        drawCircle(
+                            brush = Brush.radialGradient(listOf(Color(0xFFF3DFA6), Color(0xFFB8893F), Color(0xFF7A5524)), c - Offset(hr * 0.25f, hr * 0.25f), hr),
+                            radius = hr * 0.8f, center = c,
+                        )
+                        drawCircle(Color(0xFF5A3E18), radius = hr * 0.62f, center = c, style = Stroke(hr * 0.05f))
+                        drawCircle(
+                            brush = Brush.radialGradient(listOf(Color(0xFFD9DCE0), Color(0xFF8A8F96)), c - Offset(hr * 0.06f, hr * 0.06f), hr * 0.22f),
+                            radius = hr * 0.2f, center = c,
+                        )
+                    }
+                }
             }
             // 残弾
             val bw = w * 0.032f
