@@ -1,6 +1,11 @@
 package com.kanzakiaten.revolver
 
+import android.os.SystemClock
+import android.view.View
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationEndReason
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -65,6 +70,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -179,23 +185,23 @@ fun HomeScreen(
                         var active = false
                         var lastAngle = 0f
                         var lastIdx = 0
+                        // 角速度を求めるための直近サンプル (時刻ms, 累積角度)
+                        val samples = ArrayDeque<Pair<Long, Float>>()
+                        var total = 0f
                         detectDragGestures(
                             onDragStart = { p ->
                                 active = (p - pivot).getDistance() < outerR
                                 lastAngle = angleOf(p - pivot)
                                 lastIdx = selIndex(rot.value)
+                                samples.clear()
+                                total = 0f
                                 if (active) scope.launch { rot.stop() }
                             },
                             onDragEnd = {
                                 if (active) {
                                     active = false
-                                    scope.launch {
-                                        rot.animateTo(
-                                            rotFor(selFloat(rot.value).roundToInt()),
-                                            spring(dampingRatio = 0.55f, stiffness = 500f),
-                                        )
-                                        sound.play(GunSe.LOCK, view)
-                                    }
+                                    val v = angularVelocity(samples)
+                                    scope.launch { spinOrSettle(rot, v, sound, view) }
                                 }
                             },
                             onDragCancel = {
@@ -212,6 +218,9 @@ fun HomeScreen(
                                     if (d > 180f) d -= 360f
                                     if (d < -180f) d += 360f
                                     lastAngle = a
+                                    total += d
+                                    samples.addLast(change.uptimeMillis to total)
+                                    while (samples.size > 2 && change.uptimeMillis - samples.first().first > 100L) samples.removeFirst()
                                     val nv = rot.value + d
                                     scope.launch { rot.snapTo(nv) }
                                     val idx = selIndex(nv)
@@ -307,6 +316,41 @@ fun HomeScreen(
             RoundButton("装") { sound.play(GunSe.TAP, view); onOpenLoadout() }
         }
     }
+}
+
+// 直近100msの指の動きから角速度(度/秒)を出す
+private fun angularVelocity(samples: ArrayDeque<Pair<Long, Float>>): Float {
+    if (samples.size < 2) return 0f
+    val (t0, a0) = samples.first()
+    val (t1, a1) = samples.last()
+    val dt = (t1 - t0).coerceAtLeast(1L) / 1000f
+    return ((a1 - a0) / dt).coerceIn(-4000f, 4000f)
+}
+
+// 速く弾いたら慣性でぐるぐる回し、止まりかけたら一番近い薬室に吸い付かせる
+private suspend fun spinOrSettle(rot: Animatable<Float, AnimationVector1D>, velocity: Float, sound: GunSound, view: View) {
+    if (abs(velocity) > 350f) {
+        var lastIdx = selIndex(rot.value)
+        var lastTick = 0L
+        val decay = exponentialDecay<Float>(frictionMultiplier = 0.45f)
+        val result = rot.animateDecay(velocity, decay) {
+            val idx = selIndex(value)
+            if (idx != lastIdx) {
+                lastIdx = idx
+                val now = SystemClock.uptimeMillis()
+                if (now - lastTick > 28L) {
+                    lastTick = now
+                    sound.play(GunSe.TICK, view)
+                }
+            }
+        }
+        if (result.endReason != AnimationEndReason.Finished) return
+    }
+    rot.animateTo(
+        rotFor(selFloat(rot.value).roundToInt()),
+        spring(dampingRatio = 0.55f, stiffness = 500f),
+    )
+    sound.play(GunSe.LOCK, view)
 }
 
 @Composable
