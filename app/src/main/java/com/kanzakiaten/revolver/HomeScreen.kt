@@ -121,12 +121,13 @@ private val DIGITS = mapOf(
     '金' to R.drawable.glyph_kin, '土' to R.drawable.glyph_do,
 )
 
+data class ChamberItem(val label: String, val icon: ImageBitmap, val badge: Int)
+
 @Composable
 fun HomeScreen(
-    byKey: Map<String, AppEntry>,
-    slots: List<String?>,
+    items: List<ChamberItem?>,
     sound: GunSound,
-    onLaunch: (AppEntry, android.graphics.Rect?) -> Unit,
+    onFire: (Int, android.graphics.Rect?) -> Unit,
     onOpenAll: () -> Unit,
     onOpenLoadout: () -> Unit,
     onOpenSettings: () -> Unit = {},
@@ -138,19 +139,26 @@ fun HomeScreen(
     badges: Map<String, Int> = emptyMap(),
     onDoubleTapEmpty: () -> Unit = {},
     onSwipeRight: () -> Unit = {},
+    level: Int = 1,
+    title: String = "",
+    hint: String = "",
+    initialSel: Int = 0,
+    spinToken: Int = 0,
+    consumedToken: Int = 0,
+    onSpinConsumed: (Int) -> Unit = {},
+    onBackLevel: () -> Unit = {},
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
-    val rot = remember { Animatable(-45f) }
+    val rot = remember { Animatable(rotFor(initialSel)) }
     val cyl: ImageBitmap = ImageBitmap.imageResource(R.drawable.cylinder)
     val numbers: List<ImageBitmap> = NUMS.map { ImageBitmap.imageResource(it) }
-    val slotsState = rememberUpdatedState(slots)
-    val appsState = rememberUpdatedState(byKey)
-    val launchState = rememberUpdatedState(onLaunch)
+    val itemsState = rememberUpdatedState(items)
+    val fireState = rememberUpdatedState(onFire)
     var fired by remember { mutableStateOf(false) }
 
     val sel = selIndex(rot.value)
-    val selApp = slots.getOrNull(sel)?.let { byKey[it] }
+    val selItem = items.getOrNull(sel)
     val selChanged = rememberUpdatedState(onSelChanged)
     val editSlot = rememberUpdatedState(onEditSlot)
     val openAll = rememberUpdatedState(onOpenAll)
@@ -166,6 +174,15 @@ fun HomeScreen(
     }
     val swipeDown = rememberUpdatedState(onSwipeDown)
     LaunchedEffect(sel) { fired = false; selChanged.value(sel) }
+    LaunchedEffect(spinToken) {
+        if (spinToken != consumedToken) {
+            onSpinConsumed(spinToken)
+            sound.play(GunSe.SWAP, view)
+            val target = rotFor(initialSel)
+            rot.snapTo(target + 252f)
+            rot.animateTo(target, tween(650, easing = FastOutSlowInEasing))
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         Image(
@@ -221,14 +238,13 @@ fun HomeScreen(
                                 if (hit >= 0) {
                                     val cur = selIndex(rot.value)
                                     if (hit == cur) {
-                                        val app = slotsState.value.getOrNull(hit)?.let { appsState.value[it] }
-                                        if (app != null) {
-                                            sound.play(GunSe.SHOT, view)
+                                        val item = itemsState.value.getOrNull(hit)
+                                        if (item != null) {
                                             fired = true
                                             val c = pivot + rotateVec((HOLES[hit] - Offset(SRC_CX, SRC_CY)) * k, rot.value)
                                             val half = ICON_SRC * k / 2f
-                                            launchState.value(
-                                                app,
+                                            fireState.value(
+                                                hit,
                                                 android.graphics.Rect(
                                                     (c.x - half).roundToInt(), (c.y - half).roundToInt(),
                                                     (c.x + half).roundToInt(), (c.y + half).roundToInt(),
@@ -350,16 +366,16 @@ fun HomeScreen(
                         drawCircle(Color(0x55E2BE7A), radius = iconPx / 2f + 18f, center = p)
                         drawCircle(BrassLight, radius = iconPx / 2f + 2f, center = p, style = Stroke(width = 5f))
                     }
-                    val app = slots.getOrNull(i)?.let { byKey[it] }
-                    if (app != null) {
+                    val item = items.getOrNull(i)
+                    if (item != null) {
                         drawImage(
-                            image = app.icon,
+                            image = item.icon,
                             dstOffset = IntOffset((p.x - iconPx / 2f).roundToInt(), (p.y - iconPx / 2f).roundToInt()),
                             dstSize = iconSize,
                             alpha = if (i == curSel) 1f else 0.85f,
                             filterQuality = FilterQuality.High,
                         )
-                        val count = badges[app.packageName] ?: 0
+                        val count = item.badge
                         if (count > 0) {
                             val br = iconPx * 0.17f
                             val bc = p + Offset(iconPx * 0.36f, -iconPx * 0.36f)
@@ -386,9 +402,22 @@ fun HomeScreen(
                     .border(1.dp, Line, RoundedCornerShape(14.dp))
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                FontImage(R.drawable.label_soten, 20)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, color = Brass, fontSize = 12.sp, fontFamily = DisplayFont, letterSpacing = 1.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    if (level == 1) {
+                        Text(
+                            "戻る", color = Ivory, fontSize = 11.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, Brass.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                .clickable { onBackLevel() }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
                 Text(
-                    text = selApp?.label ?: "空",
+                    text = selItem?.label ?: "空",
                     color = Ivory,
                     fontSize = 24.sp,
                     fontFamily = DisplayFont,
@@ -397,7 +426,7 @@ fun HomeScreen(
                     modifier = Modifier.padding(top = 4.dp),
                 )
                 Text(
-                    text = if (fired) "▶ 起動" else "タップで起動 ・ 長押しで装填",
+                    text = if (fired && level == 1) "▶ 起動" else hint,
                     color = if (fired) Brass else Muted,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,

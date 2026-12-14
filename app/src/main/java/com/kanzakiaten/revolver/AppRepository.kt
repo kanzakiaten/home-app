@@ -15,6 +15,7 @@ import android.graphics.Rect
 import android.os.UserHandle
 import android.os.UserManager
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,7 @@ data class AppEntry(
     val user: UserHandle,
     val icon: ImageBitmap,
     val custom: Boolean,
+    val category: Int = -1,
 )
 
 class AppRepository(private val ctx: Context) {
@@ -61,6 +63,7 @@ class AppRepository(private val ctx: Context) {
                     user = user,
                     icon = icon,
                     custom = res != null,
+                    category = info.applicationInfo?.category ?: -1,
                 )
             }
         }
@@ -98,6 +101,31 @@ class AppRepository(private val ctx: Context) {
             launcherApps.startShortcut(s, null, null)
         } catch (_: Exception) {
         }
+    }
+
+    // グループ(シリンダー)用アイコン: 枠の中に最初の4アプリを小さく並べる
+    fun groupIcon(apps: List<AppEntry>): ImageBitmap {
+        val size = iconSize
+        val opts = BitmapFactory.Options().apply { inScaled = false }
+        val base = BitmapFactory.decodeResource(ctx.resources, R.drawable.rv_frame_base, opts)
+        val ring = BitmapFactory.decodeResource(ctx.resources, R.drawable.rv_frame_ring, opts)
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val full = Rect(0, 0, size, size)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        c.drawBitmap(base, null, full, paint)
+        val dark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(170, 8, 9, 11) }
+        c.drawCircle(size / 2f, size / 2f, size * 0.31f, dark)
+        val cell = size * 0.25f
+        val gap = size * 0.02f
+        val start = size / 2f - cell - gap / 2f
+        apps.take(4).forEachIndexed { i, a ->
+            val x = start + (i % 2) * (cell + gap)
+            val y = start + (i / 2) * (cell + gap)
+            c.drawBitmap(a.icon.asAndroidBitmap(), null, android.graphics.RectF(x, y, x + cell, y + cell), paint)
+        }
+        c.drawBitmap(ring, null, full, paint)
+        return out.asImageBitmap()
     }
 
     fun showInfo(app: AppEntry) {

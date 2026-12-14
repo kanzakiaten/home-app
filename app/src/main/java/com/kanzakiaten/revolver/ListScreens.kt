@@ -186,7 +186,7 @@ fun AllAppsScreen(
                         }
                     }
                     DropdownMenuItem(
-                        text = { Text("${homeSel + 1}番の薬室に装填", color = Ivory) },
+                        text = { Text("開いているシリンダーの${homeSel + 1}番に装填", color = Ivory) },
                         onClick = { menuFor = null; sound.play(GunSe.LOAD, view); onAssign(a) },
                     )
                     DropdownMenuItem(
@@ -208,17 +208,23 @@ fun AllAppsScreen(
 fun LoadoutScreen(
     apps: List<AppEntry>,
     byKey: Map<String, AppEntry>,
-    slots: List<String?>,
-    onChange: (List<String?>) -> Unit,
+    groups: List<Group>,
+    onChange: (Int, List<String?>) -> Unit,
+    onRename: (Int, String) -> Unit,
     sound: GunSound,
     onBack: () -> Unit,
+    initialGroup: Int = 0,
     initialSlot: Int? = null,
 ) {
     BackHandler(onBack = onBack)
     val view = LocalView.current
+    var group by remember { mutableIntStateOf(initialGroup) }
+    val slots = groups.getOrNull(group)?.slots ?: List(CHAMBERS) { null }
     var selSlot by remember {
         mutableIntStateOf(initialSlot ?: slots.indexOfFirst { it == null }.let { if (it < 0) 0 else it })
     }
+    var renaming by remember { mutableStateOf(false) }
+    var nameDraft by remember(group) { mutableStateOf(groups.getOrNull(group)?.name ?: "") }
     var q by remember { mutableStateOf("") }
     val filtered = remember(q, apps) {
         if (q.isBlank()) apps else apps.filter { it.label.contains(q.trim(), ignoreCase = true) }
@@ -228,7 +234,45 @@ fun LoadoutScreen(
     ) {
         TopBar("戻る", onBack, "完了", onBack)
         Text("装填設定", color = Ivory, fontSize = 28.sp, fontFamily = DisplayFont)
-        Text("薬室を選んでアプリをタップ", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 14.dp))
+        Text("シリンダーと薬室を選んでアプリをタップ", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+
+        androidx.compose.foundation.lazy.LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        ) {
+            items(groups.size) { g ->
+                val on = g == group
+                Text(
+                    "${g + 1} ${groups[g].name}", color = if (on) Color(0xFF14110B) else Ivory, fontSize = 12.sp,
+                    fontFamily = DisplayFont,
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                        .background(if (on) Brass else PanelBg)
+                        .border(1.dp, if (on) Brass else Line, RoundedCornerShape(16.dp))
+                        .clickable { if (!on) { group = g; selSlot = 0; renaming = false; sound.play(GunSe.SWAP, view) } }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+        }
+        if (renaming) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
+                Box(Modifier.weight(1f)) {
+                    SearchField(nameDraft, onGo = { onRename(group, nameDraft.trim()); renaming = false }) { nameDraft = it.take(12) }
+                }
+                Text(
+                    "決定", color = Color(0xFF14110B), fontSize = 13.sp, fontFamily = DisplayFont,
+                    modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(12.dp)).background(Brass)
+                        .clickable { onRename(group, nameDraft.trim()); renaming = false }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            }
+        } else {
+            Text(
+                "シリンダー名を変更", color = Brass, fontSize = 12.sp,
+                modifier = Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(8.dp))
+                    .clickable { nameDraft = groups.getOrNull(group)?.name ?: ""; renaming = true }
+                    .padding(vertical = 4.dp, horizontal = 2.dp)
+            )
+        }
 
         for (row in 0..1) {
             Row(
@@ -273,7 +317,7 @@ fun LoadoutScreen(
                     .clip(RoundedCornerShape(18.dp))
                     .border(1.dp, Color(0xFF3A3F47), RoundedCornerShape(18.dp))
                     .clickable {
-                        val n = slots.toMutableList(); n[selSlot] = null; onChange(n)
+                        val n = slots.toMutableList(); n[selSlot] = null; onChange(group, n)
                         sound.play(GunSe.EJECT, view)
                     }
                     .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -289,6 +333,7 @@ fun LoadoutScreen(
         ) {
             items(filtered, key = { it.key }) { a ->
                 val at = slots.indexOf(a.key)
+                val elsewhere = if (at < 0) groups.indexOfFirst { a.key in it.slots } else -1
                 val here = at == selSlot
                 Row(
                     Modifier
@@ -300,7 +345,7 @@ fun LoadoutScreen(
                             val n = slots.toMutableList()
                             if (at >= 0) n[at] = null
                             n[selSlot] = a.key
-                            onChange(n)
+                            onChange(group, n)
                             sound.play(GunSe.LOAD, view)
                             val next = (1..CHAMBERS).map { (selSlot + it) % CHAMBERS }.firstOrNull { n[it] == null }
                             if (next != null) selSlot = next
@@ -314,7 +359,7 @@ fun LoadoutScreen(
                         modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
                     )
                     Text(
-                        if (at >= 0) "${at + 1}番" else "装填",
+                        if (at >= 0) "${at + 1}番" else if (elsewhere >= 0) "No.${elsewhere + 1}" else "装填",
                         color = if (at >= 0) Color(0xFF14110B) else Brass,
                         fontSize = 12.sp, fontFamily = DisplayFont,
                         modifier = Modifier
