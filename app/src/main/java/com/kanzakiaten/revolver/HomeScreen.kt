@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -102,11 +103,21 @@ private fun rotateVec(v: Offset, deg: Float): Offset {
     return Offset(v.x * c - v.y * s, v.x * s + v.y * c)
 }
 
+private val NUMS = listOf(
+    R.drawable.num_1, R.drawable.num_2, R.drawable.num_3, R.drawable.num_4, R.drawable.num_5,
+    R.drawable.num_6, R.drawable.num_7, R.drawable.num_8, R.drawable.num_9, R.drawable.num_10,
+)
+private const val NUM_RADIUS = 484f
+private const val NUM_HEIGHT = 50f
+
 private val DIGITS = mapOf(
     '0' to R.drawable.digit_0, '1' to R.drawable.digit_1, '2' to R.drawable.digit_2,
     '3' to R.drawable.digit_3, '4' to R.drawable.digit_4, '5' to R.drawable.digit_5,
     '6' to R.drawable.digit_6, '7' to R.drawable.digit_7, '8' to R.drawable.digit_8,
     '9' to R.drawable.digit_9, ':' to R.drawable.digit_colon,
+    '月' to R.drawable.glyph_getsu, '日' to R.drawable.glyph_nichi, '曜' to R.drawable.glyph_you,
+    '火' to R.drawable.glyph_ka, '水' to R.drawable.glyph_sui, '木' to R.drawable.glyph_moku,
+    '金' to R.drawable.glyph_kin, '土' to R.drawable.glyph_do,
 )
 
 @Composable
@@ -128,6 +139,7 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val rot = remember { Animatable(-45f) }
     val cyl: ImageBitmap = ImageBitmap.imageResource(R.drawable.cylinder)
+    val numbers: List<ImageBitmap> = NUMS.map { ImageBitmap.imageResource(it) }
     val slotsState = rememberUpdatedState(slots)
     val appsState = rememberUpdatedState(byKey)
     val launchState = rememberUpdatedState(onLaunch)
@@ -276,6 +288,20 @@ fun HomeScreen(
                         filterQuality = FilterQuality.High,
                     )
                 }
+                // 薬室番号（回転しても常に正立）
+                numbers.forEachIndexed { i, img ->
+                    val a = Math.toRadians((-90.0 + 36.0 * i))
+                    val local = Offset((NUM_RADIUS * cos(a)).toFloat(), (NUM_RADIUS * sin(a)).toFloat()) * k
+                    val p = pivot + rotateVec(local, r)
+                    val hgt = NUM_HEIGHT * k
+                    val wid = hgt * img.width / img.height
+                    drawImage(
+                        image = img,
+                        dstOffset = IntOffset((p.x - wid / 2f).roundToInt(), (p.y - hgt / 2f).roundToInt()),
+                        dstSize = IntSize(wid.roundToInt(), hgt.roundToInt()),
+                        filterQuality = FilterQuality.High,
+                    )
+                }
                 val iconPx = ICON_SRC * k
                 val iconSize = IntSize(iconPx.roundToInt(), iconPx.roundToInt())
                 val curSel = selIndex(r)
@@ -308,7 +334,7 @@ fun HomeScreen(
                     .border(1.dp, Line, RoundedCornerShape(14.dp))
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                FontImage(R.drawable.label_soten, 18)
+                FontImage(R.drawable.label_soten, 20)
                 Text(
                     text = selApp?.label ?: "空",
                     color = Ivory,
@@ -426,14 +452,18 @@ private fun Clock(onClock: () -> Unit, onDate: () -> Unit) {
     ) {
         time.forEach { ch -> DIGITS[ch]?.let { FontImage(it, 76) } }
     }
-    Text(
-        text = date,
-        color = Color(0xFFC8CCD2),
-        fontSize = 14.sp,
-        style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 2f), 12f)),
+    Row(
+        horizontalArrangement = Arrangement.spacedBy((-5).dp),
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
+            .padding(top = 6.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onDate)
-            .padding(start = 8.dp, top = 2.dp, bottom = 6.dp, end = 8.dp),
-    )
+            .padding(end = 8.dp),
+    ) {
+        date.forEach { ch ->
+            val res = DIGITS[ch]
+            if (res != null) FontImage(res, 30) else Spacer(Modifier.width(10.dp))
+        }
+    }
 }
