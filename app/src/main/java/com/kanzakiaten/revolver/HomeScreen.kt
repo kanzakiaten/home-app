@@ -369,11 +369,11 @@ fun HomeScreen(
                 .align(Alignment.BottomStart)
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(start = 16.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            RoundButton("全") { sound.play(GunSe.SWAP, view); onOpenAll() }
-            RoundButton("装") { sound.play(GunSe.TAP, view); onOpenLoadout() }
-            RoundButton("設") { sound.play(GunSe.TAP, view); onOpenSettings() }
+            MetalButton(R.drawable.btn_apps, R.drawable.cap_apps, "アプリ一覧") { sound.play(GunSe.SWAP, view); onOpenAll() }
+            MetalButton(R.drawable.btn_load, R.drawable.cap_load, "装填設定") { sound.play(GunSe.TAP, view); onOpenLoadout() }
+            MetalButton(R.drawable.btn_settings, R.drawable.cap_settings, "設定") { sound.play(GunSe.TAP, view); onOpenSettings() }
         }
     }
 }
@@ -411,6 +411,20 @@ private suspend fun spinOrSettle(rot: Animatable<Float, AnimationVector1D>, velo
         spring(dampingRatio = 0.55f, stiffness = 500f),
     )
     sound.play(GunSe.LOCK, view)
+}
+
+@Composable
+private fun MetalButton(icon: Int, caption: Int, desc: String, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Image(painterResource(icon), desc, Modifier.size(56.dp))
+        FontImage(caption, 15)
+    }
 }
 
 @Composable
