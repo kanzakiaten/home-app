@@ -40,7 +40,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -124,6 +128,8 @@ private val DIGITS = mapOf(
     '金' to R.drawable.glyph_kin, '土' to R.drawable.glyph_do,
 )
 
+data class FlyingIcon(val icon: ImageBitmap, val x0: Float, val y0: Float, val vx: Float, val vy: Float, val spin: Float, val t0: Float)
+
 data class ChamberItem(val label: String, val icon: ImageBitmap, val badge: Int)
 
 @Composable
@@ -151,6 +157,7 @@ fun HomeScreen(
     consumedToken: Int = 0,
     onSpinConsumed: (Int) -> Unit = {},
     onBackLevel: () -> Unit = {},
+    shakeEnabled: Boolean = true,
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -168,6 +175,29 @@ fun HomeScreen(
 
     val sel = selIndex(rot.value)
     val selItem = items.getOrNull(sel)
+    // 振って遊ぶ: 空のシリンダー(アイコンが抜けた状態)と装填
+    val shown = remember { mutableStateListOf(*Array(CHAMBERS) { true }) }
+    val flying = remember { mutableStateListOf<FlyingIcon>() }
+    val swing = remember { Animatable(0f) }
+    var clock by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(flying.size) {
+        if (flying.isNotEmpty()) {
+            val start = withFrameNanos { it }
+            val base = clock
+            while (flying.isNotEmpty()) {
+                withFrameNanos { clock = base + (it - start) / 1_000_000_000f }
+                flying.removeAll { clock - it.t0 > 2.2f }
+            }
+        }
+    }
+    fun passChamber(idx: Int, quiet: Boolean) {
+        if (idx in 0 until CHAMBERS && !shown[idx] && itemsState.value.getOrNull(idx) != null) {
+            shown[idx] = true
+            if (!quiet) sound.play(GunSe.LOAD, view)
+        } else if (!quiet) {
+            sound.play(GunSe.TICK, view)
+        }
+    }
     val selChanged = rememberUpdatedState(onSelChanged)
     val editSlot = rememberUpdatedState(onEditSlot)
     val openAll = rememberUpdatedState(onOpenAll)
@@ -188,9 +218,85 @@ fun HomeScreen(
         if (spinToken != consumedToken) {
             onSpinConsumed(spinToken)
             sound.play(GunSe.SWAP, view)
+            for (i in 0 until CHAMBERS) shown[i] = true
             val target = rotFor(initialSel)
             rot.snapTo(target + 252f)
             rot.animateTo(target, tween(650, easing = FastOutSlowInEasing))
+        }
+    }
+
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    var pivotForFx by remember { mutableStateOf(Offset.Zero) }
+    var kForFx by remember { mutableFloatStateOf(1f) }
+    val rotForFx = rememberUpdatedState(rot.value)
+    DisposableEffect(shakeEnabled, lifecycle) {
+        val sm = ctx.getSystemService(android.hardware.SensorManager::class.java)
+        val sensor = sm?.getDefaultSensor(android.hardware.Sensor.TYPE_LINEAR_ACCELERATION)
+            ?: sm?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
+        var last = 0L
+        val listener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(e: android.hardware.SensorEvent) {
+                val x = e.values[0]
+                val now = SystemClock.uptimeMillis()
+                if (kotlin.math.abs(x) < 14f || now - last < 900L) return
+                last = now
+                if (x < 0f) {
+                    // 左に振る: シリンダーを振り出して中身を全部排出
+                    if ((0 until CHAMBERS).none { shown[it] && itemsState.value.getOrNull(it) != null }) return
+                    val rnd = java.util.Random()
+                    var n = 0
+                    for (i in 0 until CHAMBERS) {
+                        val it0 = itemsState.value.getOrNull(i)
+                        if (shown[i] && it0 != null) {
+                            shown[i] = false
+                            val pos = pivotForFx + rotateVec((HOLES[i] - Offset(SRC_CX, SRC_CY)) * kForFx, rotForFx.value)
+                            flying.add(
+                                FlyingIcon(
+                                    it0.icon, pos.x, pos.y,
+                                    vx = -(300f + rnd.nextFloat() * 700f), vy = -(900f + rnd.nextFloat() * 900f),
+                                    spin = (rnd.nextFloat() - 0.5f) * 1400f, t0 = clock + n * 0.04f,
+                                )
+                            )
+                            n++
+                        }
+                    }
+                    sound.play(GunSe.SWAP, view)
+                    view.postDelayed({ sound.play(GunSe.EJECT) }, 120L)
+                    view.postDelayed({ sound.play(GunSe.EJECT) }, 260L)
+                    scope.launch {
+                        swing.animateTo(1f, tween(160, easing = FastOutSlowInEasing))
+                        swing.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 300f))
+                    }
+                } else {
+                    // 右に振る: 全弾装填してシリンダーを閉じる
+                    var any = false
+                    for (i in 0 until CHAMBERS) if (!shown[i]) { shown[i] = true; any = true }
+                    scope.launch {
+                        swing.animateTo(0.6f, tween(90))
+                        swing.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 700f))
+                        sound.play(GunSe.LOCK, view)
+                    }
+                    sound.play(if (any) GunSe.LOAD else GunSe.COCK, view)
+                }
+            }
+            override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+        }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+            when (ev) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME ->
+                    if (shakeEnabled && sensor != null) sm?.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_GAME)
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> sm?.unregisterListener(listener)
+                else -> {}
+            }
+        }
+        lifecycle.addObserver(observer)
+        if (shakeEnabled && sensor != null && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+            sm?.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_GAME)
+        }
+        onDispose {
+            lifecycle.removeObserver(observer)
+            sm?.unregisterListener(listener)
         }
     }
 
@@ -209,6 +315,8 @@ fun HomeScreen(
             val pivot = Offset(wPx, hPx)
             val k = (wPx * 602f / 390f) / SRC_SIZE
             val outerR = 600f * k
+            pivotForFx = pivot
+            kForFx = k
             val panelTop = maxHeight * 0.44f
 
             Canvas(
@@ -248,7 +356,7 @@ fun HomeScreen(
                                 if (hit >= 0) {
                                     val cur = selIndex(rot.value)
                                     if (hit == cur) {
-                                        val item = itemsState.value.getOrNull(hit)
+                                        val item = itemsState.value.getOrNull(hit)?.takeIf { shown[hit] }
                                         if (item != null) {
                                             fired = true
                                             val lvl = levelState.value
@@ -324,7 +432,7 @@ fun HomeScreen(
                                 if (active) {
                                     active = false
                                     val v = angularVelocity(samples)
-                                    scope.launch { spinOrSettle(rot, v, sound, view) }
+                                    scope.launch { spinOrSettle(rot, v, sound, view, onPass = { idx, quiet -> passChamber(idx, quiet) }) }
                                 }
                             },
                             onDragCancel = {
@@ -350,7 +458,7 @@ fun HomeScreen(
                                     val idx = selIndex(nv)
                                     if (idx != lastIdx) {
                                         lastIdx = idx
-                                        sound.play(GunSe.TICK, view)
+                                        passChamber(idx, false)
                                     }
                                 }
                             },
@@ -359,7 +467,9 @@ fun HomeScreen(
             ) {
                 val r = rot.value
                 val dst = (SRC_SIZE * k).roundToInt()
-                withTransform({ rotate(r, pivot) }) {
+                val sw = swing.value
+                val swingOff = Offset(sw * size.width * 0.10f, sw * size.width * 0.07f)
+                withTransform({ translate(swingOff.x, swingOff.y); rotate(r, pivot) }) {
                     drawImage(
                         image = cyl,
                         dstOffset = IntOffset((pivot.x - SRC_CX * k).roundToInt(), (pivot.y - SRC_CY * k).roundToInt()),
@@ -385,12 +495,12 @@ fun HomeScreen(
                 val iconSize = IntSize(iconPx.roundToInt(), iconPx.roundToInt())
                 val curSel = selIndex(r)
                 HOLES.forEachIndexed { i, h ->
-                    val p = pivot + rotateVec((h - Offset(SRC_CX, SRC_CY)) * k, r)
+                    val p = pivot + swingOff + rotateVec((h - Offset(SRC_CX, SRC_CY)) * k, r)
                     if (i == curSel) {
                         drawCircle(Color(0x55E2BE7A), radius = iconPx / 2f + 18f, center = p)
                         drawCircle(BrassLight, radius = iconPx / 2f + 2f, center = p, style = Stroke(width = 5f))
                     }
-                    val item = items.getOrNull(i)
+                    val item = items.getOrNull(i)?.takeIf { shown[i] }
                     if (item != null) {
                         drawImage(
                             image = item.icon,
@@ -410,6 +520,22 @@ fun HomeScreen(
                             drawContext.canvas.nativeCanvas.drawText(
                                 if (count > 99) "99" else count.toString(),
                                 bc.x, bc.y + br * 0.4f, badgePaint,
+                            )
+                        }
+                    }
+                }
+                flying.forEach { f ->
+                    val t = clock - f.t0
+                    if (t >= 0f) {
+                        val x = f.x0 + f.vx * t
+                        val y = f.y0 + f.vy * t + 0.5f * 4200f * t * t
+                        val sz = iconPx * (0.9f - 0.15f * t).coerceAtLeast(0.4f)
+                        withTransform({ rotate(f.spin * t, Offset(x, y)) }) {
+                            drawImage(
+                                image = f.icon,
+                                dstOffset = IntOffset((x - sz / 2f).roundToInt(), (y - sz / 2f).roundToInt()),
+                                dstSize = IntSize(sz.roundToInt(), sz.roundToInt()),
+                                filterQuality = FilterQuality.Medium,
                             )
                         }
                     }
@@ -509,7 +635,10 @@ private fun angularVelocity(samples: ArrayDeque<Pair<Long, Float>>): Float {
 }
 
 // 速く弾いたら慣性でぐるぐる回し、止まりかけたら一番近い薬室に吸い付かせる
-private suspend fun spinOrSettle(rot: Animatable<Float, AnimationVector1D>, velocity: Float, sound: GunSound, view: View) {
+private suspend fun spinOrSettle(
+    rot: Animatable<Float, AnimationVector1D>, velocity: Float, sound: GunSound, view: View,
+    onPass: (Int, Boolean) -> Unit = { _, quiet -> if (!quiet) sound.play(GunSe.TICK, view) },
+) {
     if (abs(velocity) > 350f) {
         var lastIdx = selIndex(rot.value)
         var lastTick = 0L
@@ -519,10 +648,9 @@ private suspend fun spinOrSettle(rot: Animatable<Float, AnimationVector1D>, velo
             if (idx != lastIdx) {
                 lastIdx = idx
                 val now = SystemClock.uptimeMillis()
-                if (now - lastTick > 28L) {
-                    lastTick = now
-                    sound.play(GunSe.TICK, view)
-                }
+                val quiet = now - lastTick <= 28L
+                if (!quiet) lastTick = now
+                onPass(idx, quiet)
             }
         }
         if (result.endReason != AnimationEndReason.Finished) return

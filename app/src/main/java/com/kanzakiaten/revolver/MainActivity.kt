@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
                                 consumedToken = consumedToken.intValue,
                                 onSpinConsumed = { consumedToken.intValue = it },
                                 onBackLevel = { setLevel(0) },
+                                shakeEnabled = prefs.shakeOn,
                             )
                         }
                         Screen.All -> AllAppsScreen(
