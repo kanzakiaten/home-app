@@ -382,7 +382,7 @@ fun HomeScreen(
             chamberPosHolder[0] = { i -> pivot + rotateVec(chamberLocal(i), rot.value) }
             pivotForFx = pivot
             kForFx = k
-            val panelTop = maxHeight * 0.44f
+            val panelTop = maxHeight * (if (wheel) 0.33f else 0.44f)
 
             Canvas(
                 Modifier
