@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -170,13 +171,15 @@ fun NewsScreen(sound: GunSound, onBack: () -> Unit) {
         }
         Text("ニュース", color = Ivory, fontSize = 28.sp, fontFamily = DisplayFont)
         Row(
-            Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp)
+                .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             TOPICS.forEachIndexed { i, (name, _) ->
                 val on = i == topic
                 Text(
                     name, color = if (on) Color(0xFF14110B) else Ivory, fontSize = 12.sp,
+                    maxLines = 1, softWrap = false,
                     modifier = Modifier.clip(RoundedCornerShape(16.dp))
                         .background(if (on) Brass else PanelBg)
                         .border(1.dp, if (on) Brass else Line, RoundedCornerShape(16.dp))
@@ -189,7 +192,7 @@ fun NewsScreen(sound: GunSound, onBack: () -> Unit) {
             when (state) {
                 "loading" -> Text("装填中…", color = Muted, fontSize = 14.sp, modifier = Modifier.align(Alignment.Center))
                 "error" -> Text(
-                    "読み込めませんでした（タップで再試行）", color = Muted, fontSize = 14.sp,
+                    "再読み込み", color = Muted, fontSize = 14.sp,
                     modifier = Modifier.align(Alignment.Center).clickable { reload++ }.padding(12.dp)
                 )
                 else -> LazyColumn(

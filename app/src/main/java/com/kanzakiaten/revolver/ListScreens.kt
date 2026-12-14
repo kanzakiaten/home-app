@@ -143,7 +143,7 @@ fun AllAppsScreen(
                     Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .combinedClickable(
-                            onClick = { sound.play(GunSe.SHOT, view); onLaunch(a) },
+                            onClick = { sound.play(GunSe.SHOT, view); view.postDelayed({ sound.play(GunSe.EJECT) }, 260L); onLaunch(a) },
                             onLongClick = { sound.play(GunSe.TAP, view); menuFor = a.key },
                         )
                         .padding(vertical = 4.dp),
@@ -234,7 +234,7 @@ fun LoadoutScreen(
     ) {
         TopBar("戻る", onBack, "完了", onBack)
         Text("装填設定", color = Ivory, fontSize = 28.sp, fontFamily = DisplayFont)
-        Text("シリンダーと薬室を選んでアプリをタップ", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+        Spacer(Modifier.height(10.dp))
 
         androidx.compose.foundation.lazy.LazyRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -267,7 +267,7 @@ fun LoadoutScreen(
             }
         } else {
             Text(
-                "シリンダー名を変更", color = Brass, fontSize = 12.sp,
+                "名前変更", color = Brass, fontSize = 12.sp,
                 modifier = Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(8.dp))
                     .clickable { nameDraft = groups.getOrNull(group)?.name ?: ""; renaming = true }
                     .padding(vertical = 4.dp, horizontal = 2.dp)

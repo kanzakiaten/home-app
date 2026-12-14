@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
                                     } else {
                                         groups[openGroup.intValue].slots.getOrNull(i)?.let { byKey[it] }?.let { a ->
                                             sound.play(GunSe.SHOT, window.decorView)
+                                            window.decorView.postDelayed({ sound.play(GunSe.EJECT) }, 260L)
                                             repo.launch(a, window.decorView, rect)
                                         }
                                     }

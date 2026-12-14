@@ -425,13 +425,6 @@ fun HomeScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 4.dp),
                 )
-                Text(
-                    text = if (fired && level == 1) "▶ 起動" else hint,
-                    color = if (fired) Brass else Muted,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
             }
         }
 

@@ -62,15 +62,15 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit) {
         Text("設定", color = Ivory, fontSize = 28.sp, fontFamily = DisplayFont, modifier = Modifier.padding(bottom = 8.dp))
 
         Section("音と振動")
-        ToggleRow("効果音", "回転・発射などの音（マナーモード中は鳴りません）", soundOn) {
+        ToggleRow("効果音", "", soundOn) {
             soundOn = it; prefs.soundOn = it; sound.soundOn = it
             sound.play(GunSe.TAP, view)
         }
-        ToggleRow("振動", "1コマごとのカチッという手応え", hapticOn) {
+        ToggleRow("振動", "", hapticOn) {
             hapticOn = it; prefs.hapticOn = it; sound.hapticOn = it
             sound.play(GunSe.TAP, view)
         }
-        ToggleRow("発射音を派手にする", "起動音をサプレッサーなしの銃声に", loud) {
+        ToggleRow("派手な発射音", "", loud) {
             loud = it; prefs.loudShot = it; sound.loudShot = it
             sound.play(GunSe.SHOT, view)
         }
@@ -99,10 +99,10 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit) {
         }
 
         Section("通知と音")
-        ActionRow("通知バッジを表示（通知へのアクセスを許可）") {
+        ActionRow("通知バッジ") {
             SystemActions.open(ctx, android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
         }
-        ActionRow("銃の着信音・通知音・アラーム音を追加") {
+        ActionRow("着信音・通知音・アラーム音を追加") {
             scope.launch {
                 val n = SoundInstaller.install(ctx)
                 sound.play(GunSe.COCK, view)
@@ -110,26 +110,13 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit) {
                 if (n > 0) SystemActions.open(ctx, android.content.Intent(android.provider.Settings.ACTION_SOUND_SETTINGS))
             }
         }
-        ActionRow("ダブルタップで画面オフ（ユーザー補助を許可）") {
+        ActionRow("ダブルタップで画面オフ") {
             SystemActions.open(ctx, android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
             toast("「インストールされたアプリ」→「リボルバー」をオンにしてください")
         }
 
-        Section("操作のヒント")
-        Hint("シリンダーを開く", "10本のシリンダーから選んでタップ → 中の10アプリへ")
-        Hint("シリンダーに戻る", "戻る操作・パネルの「戻る」・ホームボタン")
-        Hint("シリンダーを弾く", "勢いよくスワイプすると、ぐるぐる回ります")
-        Hint("薬室を長押し", "その薬室に入れるアプリを選べます")
-        Hint("画面を上にスワイプ", "全アプリ一覧（シリンダー交換）")
-        Hint("画面を下にスワイプ", "通知パネル")
-        Hint("時計 ・ 日付をタップ", "アラーム ・ カレンダー")
-        Hint("全アプリでアイコン長押し", "装填 ・ アプリ情報 ・ アンインストール")
-        Hint("ホームの空いた所を長押し", "この設定画面")
-        Hint("ホームの空いた所をダブルタップ", "画面オフ（要ユーザー補助）")
-        Hint("ホームを右にスワイプ", "ニュース")
-
         Section("その他")
-        ActionRow("標準のホームアプリを変更") { SystemActions.openHomeSettings(ctx) }
+        ActionRow("標準のホームアプリ") { SystemActions.openHomeSettings(ctx) }
         Text(
             "時計の数字：廻想体 ネクストユーピー（もじワク研究）",
             color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 32.dp),
@@ -152,7 +139,7 @@ private fun ToggleRow(title: String, sub: String, checked: Boolean, onChange: (B
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, color = Ivory, fontSize = 15.sp)
-            Text(sub, color = Muted, fontSize = 12.sp)
+            if (sub.isNotEmpty()) Text(sub, color = Muted, fontSize = 12.sp)
         }
         Switch(
             checked = checked, onCheckedChange = onChange,
