@@ -50,6 +50,17 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
     var shake by remember { mutableStateOf(prefs.shakeOn) }
     val scope = rememberCoroutineScope()
     fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+    var customCount by remember { mutableStateOf(sound.customCount()) }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            val done = sound.import(uris)
+            customCount = sound.customCount()
+            if (done.isNotEmpty()) sound.play(done.first(), view)
+            toast(if (done.isEmpty()) "名前が合うファイルがありませんでした" else "${done.size}個の効果音を読み込みました")
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars)
@@ -103,6 +114,18 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
                     if (ok) "動画/Revolver に保存しました。電話アプリ → 設定 → 発着信画面の背景 で選べます"
                     else "保存できませんでした"
                 )
+            }
+        }
+
+        Section("効果音")
+        ActionRow(if (customCount > 0) "効果音を読み込む（${customCount}個使用中）" else "効果音を読み込む") {
+            picker.launch(arrayOf("audio/*"))
+        }
+        if (customCount > 0) {
+            ActionRow("効果音を元に戻す") {
+                sound.resetAll(); customCount = 0
+                sound.play(GunSe.TICK, view)
+                toast("元の効果音に戻しました")
             }
         }
 
