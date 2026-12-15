@@ -21,7 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 
-enum class Screen { Home, All, Loadout, Settings, News, Play }
+enum class Screen { Home, All, Loadout, Settings, News, Play, PartAssign }
 
 class MainActivity : ComponentActivity() {
     private lateinit var sound: GunSound
@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
     private val consumedToken = mutableIntStateOf(0)
     private val loadoutGroup = mutableIntStateOf(0)
     private val loadoutSlot = mutableStateOf<Int?>(null)
-    private val homeStyle = mutableStateOf("revolver")
+    private val editingPart = mutableStateOf("001")
 
     private fun setLevel(l: Int) {
         if (level.intValue != l) {
@@ -52,7 +52,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val prefs = Prefs(this)
-        homeStyle.value = prefs.homeStyle
         sound = GunSound(this).apply {
             soundOn = prefs.soundOn
             hapticOn = prefs.hapticOn
@@ -60,6 +59,7 @@ class MainActivity : ComponentActivity() {
         }
         repo = AppRepository(this)
         val loadout = Loadout(this)
+        val partStore = PartStore(this)
         callback = repo.registerChanges { reloadTick.intValue = reloadTick.intValue + 1 }
 
         setContent {
@@ -75,6 +75,36 @@ class MainActivity : ComponentActivity() {
                             ?: Loadout.defaults(list, loadout.legacySlots()).also { loadout.saveGroups(it) }
                     }
                     val byKey = remember(apps) { apps.associateBy { it.key } }
+                    var parts by remember { mutableStateOf(partStore.load()) }
+                    val runPart: (String) -> Unit = { id ->
+                        val v = parts[id]
+                        when {
+                            v == null -> sound.play(GunSe.TICK, window.decorView)
+                            v.startsWith("app:") -> byKey[v.removePrefix("app:")]?.let { a ->
+                                sound.play(GunSe.SHOT, window.decorView)
+                                window.decorView.postDelayed({ sound.play(GunSe.EJECT) }, 260L)
+                                repo.launch(a)
+                            } ?: sound.play(GunSe.DRY, window.decorView)
+                            v.startsWith("fn:") -> {
+                                val fn = runCatching { PartFn.valueOf(v.removePrefix("fn:")) }.getOrNull()
+                                sound.play(GunSe.COCK, window.decorView)
+                                when (fn) {
+                                    PartFn.TORCH -> Torch.toggle(this@MainActivity)
+                                    PartFn.NOTIFY -> SystemActions.expandNotifications(this@MainActivity)
+                                    PartFn.LOCK -> if (!LockService.lock()) {
+                                        Toast.makeText(this@MainActivity, "設定 →「ダブルタップで画面オフ」を有効にしてください", Toast.LENGTH_SHORT).show()
+                                    }
+                                    PartFn.NEWS -> screen.value = Screen.News
+                                    PartFn.PLAY -> screen.value = Screen.Play
+                                    PartFn.ALL -> screen.value = Screen.All
+                                    PartFn.LOADOUT -> { loadoutSlot.value = null; screen.value = Screen.Loadout }
+                                    PartFn.SETTINGS -> screen.value = Screen.Settings
+                                    PartFn.WIFI, PartFn.BLUETOOTH, PartFn.DEVICE_SETTINGS -> openSystem(this@MainActivity, fn)
+                                    null -> {}
+                                }
+                            }
+                        }
+                    }
                     val badges by BadgeStore.counts.collectAsState()
                     val groupIcons = remember(groups, byKey) {
                         groups.map { g -> repo.groupIcon(g.slots.mapNotNull { k -> k?.let { byKey[it] } }) }
@@ -151,11 +181,7 @@ class MainActivity : ComponentActivity() {
                                 onSwipeRight = { screen.value = Screen.News },
                                 onSwipeLeft = { screen.value = Screen.Play },
                                 level = lvl,
-                                title = if (homeStyle.value == "wheel") {
-                                    if (lvl == 0) "GEAR SELECT" else "GEAR ${og + 1}  ${groups[og].name}"
-                                } else {
-                                    if (lvl == 0) "シリンダー選択" else "No.${og + 1}  ${groups[og].name}"
-                                },
+                                title = if (lvl == 0) "シリンダー選択" else "No.${og + 1}  ${groups[og].name}",
                                 hint = if (lvl == 0) "タップで開く ・ 長押しで編集" else "タップで起動 ・ 戻るでシリンダー選択",
                                 initialSel = if (lvl == 0) groupSel.intValue else appSel[og],
                                 spinToken = spinToken.intValue,
@@ -163,7 +189,9 @@ class MainActivity : ComponentActivity() {
                                 onSpinConsumed = { consumedToken.intValue = it },
                                 onBackLevel = { setLevel(0) },
                                 shakeEnabled = prefs.shakeOn,
-                                wheel = homeStyle.value == "wheel",
+                                assignedParts = parts.keys,
+                                onPartTap = runPart,
+                                onPartLong = { id -> editingPart.value = id; screen.value = Screen.PartAssign },
                             )
                         }
                         Screen.All -> AllAppsScreen(
@@ -197,9 +225,22 @@ class MainActivity : ComponentActivity() {
                             initialGroup = loadoutGroup.intValue,
                             initialSlot = loadoutSlot.value,
                         )
-                        Screen.Settings -> SettingsScreen(prefs = prefs, sound = sound, onBack = goHome, onStyle = { homeStyle.value = it })
+                        Screen.Settings -> SettingsScreen(prefs = prefs, sound = sound, onBack = goHome)
                         Screen.News -> NewsScreen(sound = sound, onBack = goHome)
                         Screen.Play -> PlayScreen(sound = sound, onBack = goHome)
+                        Screen.PartAssign -> PartAssignScreen(
+                            partId = editingPart.value,
+                            current = parts[editingPart.value],
+                            apps = apps,
+                            byKey = byKey,
+                            sound = sound,
+                            onAssign = { v ->
+                                parts = parts.toMutableMap().also { m -> if (v == null) m.remove(editingPart.value) else m[editingPart.value] = v }
+                                partStore.save(parts)
+                                goHome()
+                            },
+                            onBack = goHome,
+                        )
                     }
                 }
             }

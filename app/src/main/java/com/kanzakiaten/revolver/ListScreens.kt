@@ -1,6 +1,7 @@
 package com.kanzakiaten.revolver
 
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.KeyboardActions
@@ -131,13 +132,55 @@ fun AllAppsScreen(
         SearchField(q, onGo = {
             filtered.firstOrNull()?.let { sound.play(GunSe.SHOT, view); onLaunch(it) }
         }) { q = it }
+        // ジャンルごとのまとまり（検索中は1つにまとめる）
+        val sections = remember(filtered, q) {
+            if (q.isNotBlank()) listOf(-1 to filtered)
+            else filtered.groupBy { Genres.of(it) }.toSortedMap().map { it.key to it.value }
+        }
+        val headerIndex = remember(sections) {
+            var idx = 0
+            sections.associate { (g, list) -> val h = idx; idx += (if (g >= 0) 1 else 0) + list.size; g to h }
+        }
+        val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        if (q.isBlank()) {
+            androidx.compose.foundation.lazy.LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            ) {
+                items(sections.size) { si ->
+                    val g = sections[si].first
+                    Text(
+                        Genres.NAMES[g], color = Ivory, fontSize = 12.sp, maxLines = 1, softWrap = false,
+                        modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(PanelBg)
+                            .border(1.dp, Line, RoundedCornerShape(16.dp))
+                            .clickable {
+                                sound.play(GunSe.TICK, view)
+                                scope.launch { gridState.animateScrollToItem(headerIndex[g] ?: 0) }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+            }
+        }
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(4),
-            contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.weight(1f),
         ) {
-            items(filtered, key = { it.key }) { a ->
+            sections.forEach { (g, list) ->
+            if (g >= 0) {
+                item(key = "genre_$g", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                        Text(Genres.NAMES[g], color = Brass, fontSize = 15.sp, fontFamily = DisplayFont)
+                        Box(Modifier.padding(start = 10.dp).weight(1f).height(1.dp).background(Brass.copy(alpha = 0.35f)))
+                        Text("${list.size}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
+            items(list, key = { it.key }) { a ->
                 Box {
                 Column(
                     Modifier
@@ -199,6 +242,7 @@ fun AllAppsScreen(
                     )
                 }
                 }
+            }
             }
         }
     }

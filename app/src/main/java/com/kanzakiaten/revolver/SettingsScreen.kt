@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onStyle: (String) -> Unit = {}) {
+fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val ctx = LocalContext.current
     val view = LocalView.current
@@ -48,7 +48,6 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onStyle: (
     var hapticOn by remember { mutableStateOf(prefs.hapticOn) }
     var loud by remember { mutableStateOf(prefs.loudShot) }
     var shake by remember { mutableStateOf(prefs.shakeOn) }
-    var style by remember { mutableStateOf(prefs.homeStyle) }
     val scope = rememberCoroutineScope()
     fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
 
@@ -62,27 +61,6 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onStyle: (
             modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onBack).padding(10.dp)
         )
         Text("設定", color = Ivory, fontSize = 28.sp, fontFamily = DisplayFont, modifier = Modifier.padding(bottom = 8.dp))
-
-        Section("ホームのスタイル")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("revolver" to "リボルバー", "wheel" to "ホイール").forEach { (key, label) ->
-                val on = style == key
-                Text(
-                    label, color = if (on) Color(0xFF14110B) else Ivory, fontSize = 16.sp, fontFamily = DisplayFont,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                        .background(if (on) Brass else PanelBg)
-                        .border(1.dp, if (on) Brass else Line, RoundedCornerShape(14.dp))
-                        .clickable {
-                            if (!on) {
-                                style = key; prefs.homeStyle = key; onStyle(key)
-                                sound.play(GunSe.SWAP, view)
-                            }
-                        }
-                        .padding(vertical = 16.dp)
-                )
-            }
-        }
 
         Section("音と振動")
         ToggleRow("効果音", "", soundOn) {
