@@ -149,7 +149,7 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
         Section("その他")
         ActionRow("標準のホームアプリ") { SystemActions.openHomeSettings(ctx) }
         Text(
-            "時計の数字：廻想体 ネクストユーピー（もじワク研究）",
+            "時計の数字：廻想体 ネクストユーピー（もじワク研究）\n効果音：ニコニ・コモンズ nc258955 / nc281328 / nc109729、Pixabay（victorabdo）",
             color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 32.dp),
         )
     }
