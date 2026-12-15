@@ -199,9 +199,50 @@ object Genres {
         "SmartNews" to 7,
     )
 
+    // 手動で直したジャンル (アプリのkey → ジャンル番号)
+    var overrides: Map<String, Int> = emptyMap()
+
+    fun load(ctx: android.content.Context) {
+        val raw = ctx.getSharedPreferences("genres", android.content.Context.MODE_PRIVATE).getString("overrides", null)
+        overrides = try {
+            val o = org.json.JSONObject(raw ?: "{}")
+            o.keys().asSequence().associateWith { o.getInt(it) }
+        } catch (_: Exception) { emptyMap() }
+    }
+
+    fun set(ctx: android.content.Context, key: String, genre: Int) {
+        overrides = overrides + (key to genre)
+        val o = org.json.JSONObject()
+        overrides.forEach { (k, v) -> o.put(k, v) }
+        ctx.getSharedPreferences("genres", android.content.Context.MODE_PRIVATE).edit().putString("overrides", o.toString()).apply()
+    }
+
+    // パッケージ名・アプリ名に含まれる言葉での振り分け（上から順に判定）
+    private val RULES: List<Pair<Int, List<String>>> = listOf(
+        10 to listOf("browser", "chrome", "firefox", "opera", "brave", "duckduckgo", "vivaldi", "microsoft.emmx", "ブラウザ", "インターネット"),
+        2 to listOf("music", "spotify", "radiko", "podcast", "awa.", "mp3", "音楽", "ミュージック"),
+        1 to listOf("youtube", "netflix", "avod", "abema", "tver", "hulu", "unext", "disney", "dazn", "twitch", "nicovideo", "video", "動画", "ビデオ"),
+        3 to listOf("camera", "gallery", "photo", "snapseed", "lightroom", "picsart", "snow", "カメラ", "写真", "ギャラリー"),
+        0 to listOf("jp.naver.line.android", "twitter", "instagram", "facebook", "tiktok", "musically", "discord", "threads", "messenger", "whatsapp", "telegram", "snapchat", "bluesky", "mastodon", "misskey", "kakao", "messaging", "dialer", "contacts", "連絡先", "電話", "メッセージ"),
+        5 to listOf("mshop", "rakuten", "mercari", "paypay", "wallet", "spay", "suica", "zozo", "uniqlo", "zzkko", "temu", "shopping", "aupay", "dpayment", "楽天", "ショッピング"),
+        6 to listOf("maps", "navi", "transit", "norikae", "jorudan", "taxi", "乗換", "ナビ", "地図", "マップ"),
+        7 to listOf("news", "gunosy", "yjtop", "kindle", "manga", "piccoma", "comic", "ニュース", "マンガ", "漫画"),
+        8 to listOf("office", "outlook", "teams", "slack", "zoom", "notion", "apps.docs", "calendar", "keep", "notes", "gm", "dropbox", "evernote", "カレンダー", "メモ"),
+        9 to listOf("weather", "recipe", "cookpad", "tabelog", "hotpepper", "health", "fitness", "eats", "demaecan", "天気", "ヘルス"),
+    )
+
     fun of(app: AppEntry): Int {
+        overrides[app.key]?.let { return it }
         byPackage[app.packageName]?.let { return it }
         byLabel[app.label]?.let { return it }
+        val pkg = app.packageName.lowercase()
+        val lbl = app.label.lowercase()
+        for ((g, words) in RULES) {
+            for (w in words) {
+                if (w == "gm") { if (pkg == "com.google.android.gm") return g else continue }
+                if (pkg.contains(w) || lbl.contains(w)) return g
+            }
+        }
         return when (app.category) {
             ApplicationInfo.CATEGORY_SOCIAL -> 0
             ApplicationInfo.CATEGORY_VIDEO -> 1

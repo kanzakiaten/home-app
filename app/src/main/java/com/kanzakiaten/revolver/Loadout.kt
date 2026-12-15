@@ -30,6 +30,10 @@ class Loadout(ctx: Context) {
         }
     }
 
+    // ジャンル分けのルールを作り直した版。古い振り分けは一度だけ作り直す
+    fun needsRegroup(): Boolean = prefs.getInt("groups_ver", 1) < 2
+    fun markRegrouped() { prefs.edit().putInt("groups_ver", 2).apply() }
+
     fun saveGroups(groups: List<Group>) {
         val arr = JSONArray()
         groups.forEach { g ->
@@ -49,17 +53,20 @@ class Loadout(ctx: Context) {
     }
 
     companion object {
-        val DEFAULT_NAMES = listOf("メイン", "SNS", "動画", "音楽", "写真", "地図・移動", "仕事", "ニュース", "ゲーム", "その他")
-        private val GROUP_CATEGORY = mapOf(
-            1 to ApplicationInfo.CATEGORY_SOCIAL,
-            2 to ApplicationInfo.CATEGORY_VIDEO,
-            3 to ApplicationInfo.CATEGORY_AUDIO,
-            4 to ApplicationInfo.CATEGORY_IMAGE,
-            5 to ApplicationInfo.CATEGORY_MAPS,
-            6 to ApplicationInfo.CATEGORY_PRODUCTIVITY,
-            7 to ApplicationInfo.CATEGORY_NEWS,
-            8 to ApplicationInfo.CATEGORY_GAME,
-        )
+        val DEFAULT_NAMES = listOf("メイン", "SNS・連絡", "動画・音楽", "写真", "ゲーム", "買い物・決済", "地図・移動", "ニュース・読書", "仕事", "ツール・暮らし")
+
+        // ジャンル番号 → シリンダー番号
+        fun groupOfGenre(genre: Int): Int = when (genre) {
+            0 -> 1
+            1, 2 -> 2
+            3 -> 3
+            4 -> 4
+            5 -> 5
+            6 -> 6
+            7 -> 7
+            8 -> 8
+            else -> 9
+        }
 
         private val preferred = listOf(
             listOf("jp.naver.line.android"),
@@ -93,15 +100,12 @@ class Loadout(ctx: Context) {
             val used = HashSet<String>(first.filterNotNull())
             val groups = MutableList(GROUPS) { g -> Group(DEFAULT_NAMES[g], List(CHAMBERS) { null }) }
             groups[0] = Group(DEFAULT_NAMES[0], first)
-            for (g in 1 until GROUPS - 1) {
-                val cat = GROUP_CATEGORY[g] ?: continue
-                val pick = apps.filter { it.category == cat && it.key !in used }
-                    .sortedByDescending { it.custom }.take(CHAMBERS)
-                pick.forEach { used += it.key }
+            val byGroup = apps.filter { it.key !in used }
+                .groupBy { groupOfGenre(Genres.of(it)) }
+            for (g in 1 until GROUPS) {
+                val pick = (byGroup[g] ?: emptyList()).sortedByDescending { it.custom }.take(CHAMBERS)
                 groups[g] = Group(DEFAULT_NAMES[g], List(CHAMBERS) { i -> pick.getOrNull(i)?.key })
             }
-            val rest = apps.filter { it.key !in used }.sortedByDescending { it.custom }.take(CHAMBERS)
-            groups[GROUPS - 1] = Group(DEFAULT_NAMES[GROUPS - 1], List(CHAMBERS) { i -> rest.getOrNull(i)?.key })
             return groups
         }
     }

@@ -110,6 +110,7 @@ fun AllAppsScreen(
     onBack: () -> Unit,
     onLoadout: () -> Unit,
     badges: Map<String, Int> = emptyMap(),
+    onGenre: (AppEntry, Int) -> Unit = { _, _ -> },
     shortcutsFor: (AppEntry) -> List<Pair<String, () -> Unit>> = { emptyList() },
     homeSel: Int = 0,
     onAssign: (AppEntry) -> Unit = {},
@@ -118,6 +119,8 @@ fun AllAppsScreen(
 ) {
     BackHandler(onBack = onBack)
     var menuFor by remember { mutableStateOf<String?>(null) }
+    var genreFor by remember { mutableStateOf<String?>(null) }
+    var genreTick by remember { mutableIntStateOf(0) }
     val view = LocalView.current
     var q by remember { mutableStateOf("") }
     val filtered = remember(q, apps) {
@@ -133,7 +136,7 @@ fun AllAppsScreen(
             filtered.firstOrNull()?.let { sound.play(GunSe.SHOT, view); onLaunch(it) }
         }) { q = it }
         // ジャンルごとのまとまり（検索中は1つにまとめる）
-        val sections = remember(filtered, q) {
+        val sections = remember(filtered, q, genreTick) {
             if (q.isNotBlank()) listOf(-1 to filtered)
             else filtered.groupBy { Genres.of(it) }.toSortedMap().map { it.key to it.value }
         }
@@ -233,6 +236,10 @@ fun AllAppsScreen(
                         onClick = { menuFor = null; sound.play(GunSe.LOAD, view); onAssign(a) },
                     )
                     DropdownMenuItem(
+                        text = { Text("ジャンルを変更", color = Ivory) },
+                        onClick = { menuFor = null; genreFor = a.key },
+                    )
+                    DropdownMenuItem(
                         text = { Text("アプリ情報", color = Ivory) },
                         onClick = { menuFor = null; onInfo(a) },
                     )
@@ -240,6 +247,24 @@ fun AllAppsScreen(
                         text = { Text("アンインストール", color = Color(0xFFE07A6A)) },
                         onClick = { menuFor = null; onUninstall(a) },
                     )
+                }
+                DropdownMenu(
+                    expanded = genreFor == a.key,
+                    onDismissRequest = { genreFor = null },
+                    modifier = Modifier.background(PanelBg),
+                ) {
+                    val cur = Genres.of(a)
+                    Genres.NAMES.forEachIndexed { gi, name ->
+                        DropdownMenuItem(
+                            text = { Text(name, color = if (gi == cur) BrassLight else Ivory) },
+                            onClick = {
+                                genreFor = null
+                                sound.play(GunSe.LOAD, view)
+                                onGenre(a, gi)
+                                genreTick++
+                            },
+                        )
+                    }
                 }
                 }
             }
@@ -255,6 +280,7 @@ fun LoadoutScreen(
     groups: List<Group>,
     onChange: (Int, List<String?>) -> Unit,
     onRename: (Int, String) -> Unit,
+    onAutoSort: () -> Unit = {},
     sound: GunSound,
     onBack: () -> Unit,
     initialGroup: Int = 0,
@@ -310,12 +336,20 @@ fun LoadoutScreen(
                 )
             }
         } else {
-            Text(
-                "名前変更", color = Brass, fontSize = 12.sp,
-                modifier = Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(8.dp))
-                    .clickable { nameDraft = groups.getOrNull(group)?.name ?: ""; renaming = true }
-                    .padding(vertical = 4.dp, horizontal = 2.dp)
-            )
+            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(
+                    "名前変更", color = Brass, fontSize = 12.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                        .clickable { nameDraft = groups.getOrNull(group)?.name ?: ""; renaming = true }
+                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                )
+                Text(
+                    "ジャンルで自動振り分け", color = Brass, fontSize = 12.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                        .clickable { sound.play(GunSe.SWAP, view); onAutoSort() }
+                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                )
+            }
         }
 
         for (row in 0..1) {

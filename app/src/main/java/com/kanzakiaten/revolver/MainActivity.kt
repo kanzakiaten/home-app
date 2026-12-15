@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
         repo = AppRepository(this)
         val loadout = Loadout(this)
         val partStore = PartStore(this)
+        Genres.load(this)
         callback = repo.registerChanges { reloadTick.intValue = reloadTick.intValue + 1 }
 
         setContent {
@@ -71,8 +72,12 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(tick) {
                         val list = repo.load()
                         apps = list
-                        groups = loadout.loadGroups()
-                            ?: Loadout.defaults(list, loadout.legacySlots()).also { loadout.saveGroups(it) }
+                        val saved = loadout.loadGroups()
+                        groups = when {
+                            saved == null -> Loadout.defaults(list, loadout.legacySlots()).also { loadout.saveGroups(it); loadout.markRegrouped() }
+                            loadout.needsRegroup() -> Loadout.defaults(list, saved[0].slots).also { loadout.saveGroups(it); loadout.markRegrouped() }
+                            else -> saved
+                        }
                     }
                     val byKey = remember(apps) { apps.associateBy { it.key } }
                     var parts by remember { mutableStateOf(partStore.load()) }
@@ -212,6 +217,7 @@ class MainActivity : ComponentActivity() {
                             onInfo = { repo.showInfo(it) },
                             onUninstall = { SystemActions.uninstall(this@MainActivity, it.packageName) },
                             badges = badges,
+                            onGenre = { a, g -> Genres.set(this@MainActivity, a.key, g); apps = apps.toList() },
                             shortcutsFor = { a -> repo.shortcuts(a).map { s -> (s.shortLabel?.toString() ?: "") to { repo.startShortcut(s) } } },
                         )
                         Screen.Loadout -> LoadoutScreen(
@@ -220,6 +226,10 @@ class MainActivity : ComponentActivity() {
                             groups = groups,
                             onChange = updateGroup,
                             onRename = renameGroup,
+                            onAutoSort = {
+                                groups = Loadout.defaults(apps, groups[0].slots)
+                                loadout.saveGroups(groups)
+                            },
                             sound = sound,
                             onBack = goHome,
                             initialGroup = loadoutGroup.intValue,
