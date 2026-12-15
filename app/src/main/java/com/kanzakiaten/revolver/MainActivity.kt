@@ -21,7 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 
-enum class Screen { Home, All, Loadout, Settings, News, Play, PartAssign }
+enum class Screen { Home, All, Loadout, Settings, News, Play, PartAssign, GenreReview, GenreFix }
 
 class MainActivity : ComponentActivity() {
     private lateinit var sound: GunSound
@@ -235,7 +235,24 @@ class MainActivity : ComponentActivity() {
                             initialGroup = loadoutGroup.intValue,
                             initialSlot = loadoutSlot.value,
                         )
-                        Screen.Settings -> SettingsScreen(prefs = prefs, sound = sound, onBack = goHome)
+                        Screen.Settings -> SettingsScreen(
+                            prefs = prefs, sound = sound, onBack = goHome,
+                            onGenreReview = { screen.value = Screen.GenreReview },
+                        )
+                        Screen.GenreReview -> GenreReviewScreen(
+                            apps = apps, sound = sound,
+                            onFix = { screen.value = Screen.GenreFix },
+                            onBack = { screen.value = Screen.Settings },
+                        )
+                        Screen.GenreFix -> GenreFixScreen(
+                            apps = apps, sound = sound,
+                            onApplyToCylinders = {
+                                groups = Loadout.defaults(apps, groups[0].slots)
+                                loadout.saveGroups(groups)
+                                Toast.makeText(this@MainActivity, "シリンダーを振り分け直しました", Toast.LENGTH_SHORT).show()
+                            },
+                            onBack = { screen.value = Screen.GenreReview },
+                        )
                         Screen.News -> NewsScreen(sound = sound, onBack = goHome)
                         Screen.Play -> PlayScreen(sound = sound, onBack = goHome)
                         Screen.PartAssign -> PartAssignScreen(

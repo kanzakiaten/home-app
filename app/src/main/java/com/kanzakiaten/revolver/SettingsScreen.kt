@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit) {
+fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreReview: () -> Unit = {}) {
     BackHandler(onBack = onBack)
     val ctx = LocalContext.current
     val view = LocalView.current
@@ -61,6 +61,9 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit) {
             modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onBack).padding(10.dp)
         )
         Text("設定", color = Ivory, fontSize = 28.sp, fontFamily = DisplayFont, modifier = Modifier.padding(bottom = 8.dp))
+
+        Section("アプリ")
+        ActionRow("アプリの振り分けチェック") { sound.play(GunSe.TAP, view); onGenreReview() }
 
         Section("音と振動")
         ToggleRow("効果音", "", soundOn) {
