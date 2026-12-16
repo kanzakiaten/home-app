@@ -12,8 +12,8 @@ android {
         applicationId = "com.kanzakiaten.revolver"
         minSdk = 26
         targetSdk = 35
-        versionCode = 33
-        versionName = "0.17.1"
+        versionCode = 34
+        versionName = "0.18.0"
     }
 
     signingConfigs {

@@ -1,6 +1,7 @@
 package com.kanzakiaten.revolver
 
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationEndReason
@@ -291,12 +292,12 @@ fun HomeScreen(
     // 構えて撃つ: 銃口を跳ね上げる動き(ジャイロ)で撃つ。シリンダーが閉じていて弾があるときだけ
     val gunFlash = remember { Animatable(0f) }
     val recoil = remember { Animatable(0f) }
+    val gun = remember { GunState() }
     fun gunFire() {
-        if (cylOpen) return
-        val cur = selIndex(rot.value)
-        val item = itemsState.value.getOrNull(cur)
-        if (shown[cur] && item != null) {
-            shown[cur] = false
+        if (gun.isOpen || gun.slide.value > 0.05f) return
+        val t = gun.top
+        if (gun.loaded[t]) {
+            gun.loaded[t] = false
             sound.play(GunSe.SHOT, view)
             scope.launch { gunFlash.snapTo(1f); gunFlash.animateTo(0f, tween(160)) }
             scope.launch {
@@ -306,11 +307,35 @@ fun HomeScreen(
         } else {
             sound.play(GunSe.DRY, view)
         }
-        val curU = selFloat(rot.value).roundToInt()
-        scope.launch { rot.animateTo(rotFor(curU + 1), tween(110, easing = FastOutSlowInEasing)) }
+        // 次の薬室へ
+        gun.top = (t + 1) % CHAMBERS
+        scope.launch { gun.rot.snapTo(gun.rot.value - 36f); gun.lastStep = (-gun.rot.value / 36f).roundToInt() }
+    }
+    fun gunOpen() {
+        if (gun.isOpen) return
+        sound.play(GunSe.SWAP, view)
+        val spent = (0 until CHAMBERS).count { !gun.loaded[it] }
+        if (spent > 0) {
+            view.postDelayed({ sound.play(GunSe.EJECT) }, 160L)
+            if (spent > 3) view.postDelayed({ sound.play(GunSe.EJECT) }, 300L)
+        }
+        gun.lastStep = (-gun.rot.value / 36f).roundToInt()
+        scope.launch { gun.slide.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 260f)) }
+    }
+    fun gunClose() {
+        if (!gun.isOpen) return
+        gun.top = gun.topFromRot()
+        scope.launch {
+            gun.slide.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
+            sound.play(GunSe.LOCK, view)
+        }
     }
     val gunFireRef = remember { arrayOfNulls<() -> Unit>(1) }
     gunFireRef[0] = ::gunFire
+    val gunOpenRef = remember { arrayOfNulls<() -> Unit>(1) }
+    val gunCloseRef = remember { arrayOfNulls<() -> Unit>(1) }
+    gunOpenRef[0] = ::gunOpen
+    gunCloseRef[0] = ::gunClose
     DisposableEffect(shakeEnabled, gunEnabled, lifecycle) {
         val sm = ctx.getSystemService(android.hardware.SensorManager::class.java)
         val sensor = sm?.getDefaultSensor(android.hardware.Sensor.TYPE_LINEAR_ACCELERATION)
@@ -337,9 +362,16 @@ fun HomeScreen(
                 }
                 if (!shakeEnabled) return
                 val x = e.values[0]
-                if (kotlin.math.abs(x) < 11f || now - last < 800L || now - lastShot < 700L) return
-                last = now
-                if (x < 0f) openCylinderRef[0]?.invoke() else closeCylinderRef[0]?.invoke()
+                val ax = kotlin.math.abs(x)
+                if (ax < 11f || now - last < 800L || now - lastShot < 700L) return
+                // 振ると弾倉が出てくる / 強く振ると右へ消えて撃てるようになる
+                if (!gun.isOpen) {
+                    last = now
+                    gunOpenRef[0]?.invoke()
+                } else if (ax > 16f) {
+                    last = now
+                    gunCloseRef[0]?.invoke()
+                }
             }
             override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
         }
@@ -753,8 +785,12 @@ fun HomeScreen(
             MetalButton(
                 R.drawable.btn_load, R.drawable.cap_load, "装填",
                 onLongClick = { sound.play(GunSe.TAP, view); onOpenLoadout() },
-            ) { if (cylOpen) closeCylinder() else openCylinder() }
+            ) { if (gun.isOpen) gunClose() else gunOpen() }
         }
+
+        // 弾倉（開いているときだけ見える）
+        BackHandler(enabled = gun.isOpen) { gunClose() }
+        GunOverlay(gun, sound, view)
     }
 }
 
