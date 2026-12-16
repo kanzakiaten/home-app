@@ -48,6 +48,7 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
     var hapticOn by remember { mutableStateOf(prefs.hapticOn) }
     var loud by remember { mutableStateOf(prefs.loudShot) }
     var shake by remember { mutableStateOf(prefs.shakeOn) }
+    var gun by remember { mutableStateOf(prefs.gunOn) }
     val scope = rememberCoroutineScope()
     fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
     var customCount by remember { mutableStateOf(sound.customCount()) }
@@ -88,6 +89,10 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
         ToggleRow("振ってシリンダー操作", "", shake) {
             shake = it; prefs.shakeOn = it
             sound.play(GunSe.SWAP, view)
+        }
+        ToggleRow("構えて撃つ", "", gun) {
+            gun = it; prefs.gunOn = it
+            sound.play(if (it) GunSe.COCK else GunSe.DRY, view)
         }
         ToggleRow("派手な発射音", "", loud) {
             loud = it; prefs.loudShot = it; sound.loudShot = it

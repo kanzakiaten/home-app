@@ -161,6 +161,7 @@ fun HomeScreen(
     onSpinConsumed: (Int) -> Unit = {},
     onBackLevel: () -> Unit = {},
     shakeEnabled: Boolean = true,
+    gunEnabled: Boolean = true,
     assignedParts: Set<String> = emptySet(),
     onPartTap: (String) -> Unit = {},
     onPartLong: (String) -> Unit = {},
@@ -287,37 +288,74 @@ fun HomeScreen(
     closeCylinderRef[0] = ::closeCylinder
     var kForFx by remember { mutableFloatStateOf(1f) }
     val rotForFx = rememberUpdatedState(rot.value)
-    DisposableEffect(shakeEnabled, lifecycle) {
+    // 構えて撃つ: 銃口を跳ね上げる動き(ジャイロ)で撃つ。シリンダーが閉じていて弾があるときだけ
+    val gunFlash = remember { Animatable(0f) }
+    fun gunFire() {
+        if (cylOpen) return
+        val cur = selIndex(rot.value)
+        val item = itemsState.value.getOrNull(cur)
+        if (shown[cur] && item != null) {
+            shown[cur] = false
+            sound.play(GunSe.SHOT, view)
+            scope.launch { gunFlash.snapTo(1f); gunFlash.animateTo(0f, tween(160)) }
+        } else {
+            sound.play(GunSe.DRY, view)
+        }
+        val curU = selFloat(rot.value).roundToInt()
+        scope.launch { rot.animateTo(rotFor(curU + 1), tween(110, easing = FastOutSlowInEasing)) }
+    }
+    val gunFireRef = remember { arrayOfNulls<() -> Unit>(1) }
+    gunFireRef[0] = ::gunFire
+    DisposableEffect(shakeEnabled, gunEnabled, lifecycle) {
         val sm = ctx.getSystemService(android.hardware.SensorManager::class.java)
         val sensor = sm?.getDefaultSensor(android.hardware.Sensor.TYPE_LINEAR_ACCELERATION)
             ?: sm?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
+        val gyro = sm?.getDefaultSensor(android.hardware.Sensor.TYPE_GYROSCOPE)
         var last = 0L
+        var lastShot = 0L
         val listener = object : android.hardware.SensorEventListener {
             override fun onSensorChanged(e: android.hardware.SensorEvent) {
-                val x = e.values[0]
                 val now = SystemClock.uptimeMillis()
-                if (kotlin.math.abs(x) < 11f || now - last < 800L) return
+                if (e.sensor.type == android.hardware.Sensor.TYPE_GYROSCOPE) {
+                    if (!gunEnabled) return
+                    val gx = kotlin.math.abs(e.values[0])
+                    val gy = kotlin.math.abs(e.values[1])
+                    val gz = kotlin.math.abs(e.values[2])
+                    // 銃口の跳ね上げ = 前後方向(x)か、横持ちならz軸の速い回転
+                    val flip = kotlin.math.max(gx, gz)
+                    if (flip > 8.5f && flip > gy * 1.6f && now - lastShot > 260L) {
+                        lastShot = now
+                        last = now  // 撃った反動で開閉が反応しないように
+                        gunFireRef[0]?.invoke()
+                    }
+                    return
+                }
+                if (!shakeEnabled) return
+                val x = e.values[0]
+                if (kotlin.math.abs(x) < 11f || now - last < 800L || now - lastShot < 700L) return
                 last = now
                 if (x < 0f) openCylinderRef[0]?.invoke() else closeCylinderRef[0]?.invoke()
             }
             override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
         }
+        fun register() {
+            if (shakeEnabled && sensor != null) sm?.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_GAME)
+            if (gunEnabled && gyro != null) sm?.registerListener(listener, gyro, android.hardware.SensorManager.SENSOR_DELAY_GAME)
+        }
         val observer = androidx.lifecycle.LifecycleEventObserver { _, ev ->
             when (ev) {
-                androidx.lifecycle.Lifecycle.Event.ON_RESUME ->
-                    if (shakeEnabled && sensor != null) sm?.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_GAME)
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> register()
                 androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> sm?.unregisterListener(listener)
                 else -> {}
             }
         }
         lifecycle.addObserver(observer)
-        if (shakeEnabled && sensor != null && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-            sm?.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_GAME)
-        }
+        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) register()
         onDispose {
             lifecycle.removeObserver(observer)
             sm?.unregisterListener(listener)
         }
+    }
     }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
@@ -607,6 +645,17 @@ fun HomeScreen(
                             )
                         }
                     }
+                }
+                val gf = gunFlash.value
+                if (gf > 0f) {
+                    drawRect(Color(0xFFFFF1C4).copy(alpha = 0.22f * gf))
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            listOf(Color(0xFFFFE6A8).copy(alpha = 0.85f * gf), Color.Transparent),
+                            center = Offset(size.width / 2f, 0f), radius = size.width * 0.7f,
+                        ),
+                        radius = size.width * 0.7f, center = Offset(size.width / 2f, 0f),
+                    )
                 }
                 val bAt = burstAt
                 val bIcon = burstIcon

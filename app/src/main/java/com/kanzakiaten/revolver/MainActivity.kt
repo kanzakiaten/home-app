@@ -194,6 +194,7 @@ class MainActivity : ComponentActivity() {
                                 onSpinConsumed = { consumedToken.intValue = it },
                                 onBackLevel = { setLevel(0) },
                                 shakeEnabled = prefs.shakeOn,
+                                gunEnabled = prefs.gunOn,
                                 assignedParts = parts.keys,
                                 onPartTap = runPart,
                                 onPartLong = { id -> editingPart.value = id; screen.value = Screen.PartAssign },
