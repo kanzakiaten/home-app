@@ -293,8 +293,16 @@ fun HomeScreen(
     val gunFlash = remember { Animatable(0f) }
     val recoil = remember { Animatable(0f) }
     val gun = remember { GunState() }
+    var cocked by remember { mutableStateOf(false) }
+    var aiming by remember { mutableStateOf(false) }
+    fun gunCock() {
+        if (gun.isOpen || gun.slide.value > 0.05f || cocked) return
+        cocked = true
+        sound.play(GunSe.COCK, view)
+    }
     fun gunFire() {
         if (gun.isOpen || gun.slide.value > 0.05f) return
+        cocked = false
         val t = gun.top
         if (gun.loaded[t]) {
             gun.loaded[t] = false
@@ -332,6 +340,8 @@ fun HomeScreen(
     }
     val gunFireRef = remember { arrayOfNulls<() -> Unit>(1) }
     gunFireRef[0] = ::gunFire
+    GunControl.onFire = { if (!gun.isOpen) gunFire() }
+    GunControl.onCock = { if (!gun.isOpen) gunCock() }
     val gunOpenRef = remember { arrayOfNulls<() -> Unit>(1) }
     val gunCloseRef = remember { arrayOfNulls<() -> Unit>(1) }
     gunOpenRef[0] = ::gunOpen
@@ -340,23 +350,19 @@ fun HomeScreen(
         val sm = ctx.getSystemService(android.hardware.SensorManager::class.java)
         val sensor = sm?.getDefaultSensor(android.hardware.Sensor.TYPE_LINEAR_ACCELERATION)
             ?: sm?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
-        val gyro = sm?.getDefaultSensor(android.hardware.Sensor.TYPE_GYROSCOPE)
+        val gyro = sm?.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY)
         var last = 0L
         var lastShot = 0L
         val listener = object : android.hardware.SensorEventListener {
             override fun onSensorChanged(e: android.hardware.SensorEvent) {
                 val now = SystemClock.uptimeMillis()
-                if (e.sensor.type == android.hardware.Sensor.TYPE_GYROSCOPE) {
-                    if (!gunEnabled) return
-                    val gx = kotlin.math.abs(e.values[0])
-                    val gy = kotlin.math.abs(e.values[1])
-                    val gz = kotlin.math.abs(e.values[2])
-                    // 銃口の跳ね上げ = 前後方向(x)か、横持ちならz軸の速い回転
-                    val flip = kotlin.math.max(gx, gz)
-                    if (flip > 8.5f && flip > gy * 1.6f && now - lastShot > 260L) {
-                        lastShot = now
-                        last = now  // 撃った反動で開閉が反応しないように
-                        gunFireRef[0]?.invoke()
+                if (e.sensor.type == android.hardware.Sensor.TYPE_GRAVITY) {
+                    // スマホを横に倒して持つ = 銃の構え
+                    val sideways = gunEnabled && kotlin.math.abs(e.values[0]) > 6.5f
+                    if (sideways != aiming) {
+                        aiming = sideways
+                        GunControl.active = sideways
+                        if (sideways) sound.play(GunSe.TICK, view)
                     }
                     return
                 }
@@ -382,7 +388,7 @@ fun HomeScreen(
         val observer = androidx.lifecycle.LifecycleEventObserver { _, ev ->
             when (ev) {
                 androidx.lifecycle.Lifecycle.Event.ON_RESUME -> register()
-                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> sm?.unregisterListener(listener)
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> { sm?.unregisterListener(listener); GunControl.active = false; aiming = false }
                 else -> {}
             }
         }
@@ -391,6 +397,7 @@ fun HomeScreen(
         onDispose {
             lifecycle.removeObserver(observer)
             sm?.unregisterListener(listener)
+            GunControl.active = false
         }
     }
 
@@ -786,6 +793,21 @@ fun HomeScreen(
                 R.drawable.btn_load, R.drawable.cap_load, "装填",
                 onLongClick = { sound.play(GunSe.TAP, view); onOpenLoadout() },
             ) { if (gun.isOpen) gunClose() else gunOpen() }
+        }
+
+        if (aiming && !gun.isOpen) {
+            Text(
+                if (cocked) "撃鉄 ●" else "構え",
+                color = if (cocked) BrassLight else Brass, fontSize = 13.sp, fontFamily = DisplayFont,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(top = 12.dp, end = 16.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xCC0A0C0F))
+                    .border(1.dp, Brass.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            )
         }
 
         // 弾倉（開いているときだけ見える）

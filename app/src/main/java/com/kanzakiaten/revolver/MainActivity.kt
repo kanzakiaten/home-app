@@ -275,6 +275,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // 構えているときは 音量＋ = 撃鉄を起こす、音量− = 撃つ
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val code = event.keyCode
+        if (screen.value == Screen.Home && GunControl.active &&
+            (code == android.view.KeyEvent.KEYCODE_VOLUME_UP || code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                if (code == android.view.KeyEvent.KEYCODE_VOLUME_UP) GunControl.onCock?.invoke() else GunControl.onFire?.invoke()
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (screen.value == Screen.Home) {
