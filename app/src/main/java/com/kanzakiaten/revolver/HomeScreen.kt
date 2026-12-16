@@ -290,6 +290,7 @@ fun HomeScreen(
     val rotForFx = rememberUpdatedState(rot.value)
     // 構えて撃つ: 銃口を跳ね上げる動き(ジャイロ)で撃つ。シリンダーが閉じていて弾があるときだけ
     val gunFlash = remember { Animatable(0f) }
+    val recoil = remember { Animatable(0f) }
     fun gunFire() {
         if (cylOpen) return
         val cur = selIndex(rot.value)
@@ -298,6 +299,10 @@ fun HomeScreen(
             shown[cur] = false
             sound.play(GunSe.SHOT, view)
             scope.launch { gunFlash.snapTo(1f); gunFlash.animateTo(0f, tween(160)) }
+            scope.launch {
+                recoil.animateTo(1f, tween(45))
+                recoil.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = 520f))
+            }
         } else {
             sound.play(GunSe.DRY, view)
         }
@@ -449,6 +454,10 @@ fun HomeScreen(
                                             )
                                             if (lvl == 1) {
                                                 sound.play(GunSe.SHOT, view)
+                                                scope.launch {
+                                                    recoil.animateTo(1f, tween(45))
+                                                    recoil.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = 520f))
+                                                }
                                                 burstAt = c
                                                 burstIcon = item.icon
                                                 scope.launch {
@@ -571,7 +580,9 @@ fun HomeScreen(
                 val r = rot.value
                 val dst = (SRC_SIZE * k).roundToInt()
                 val sw = swing.value
-                val swingOff = Offset(sw * size.width * 0.18f, sw * size.width * 0.05f)
+                val kick = recoil.value
+                val swingOff = Offset(sw * size.width * 0.18f, sw * size.width * 0.05f) +
+                    Offset(-size.width * 0.035f * kick, -size.width * 0.06f * kick)
                 run {
                 withTransform({ translate(swingOff.x, swingOff.y); rotate(r, pivot) }) {
                     drawImage(
@@ -585,7 +596,7 @@ fun HomeScreen(
                 numbers.forEachIndexed { i, img ->
                     val a = Math.toRadians((-90.0 + 36.0 * i))
                     val local = Offset((NUM_RADIUS * cos(a)).toFloat(), (NUM_RADIUS * sin(a)).toFloat()) * k
-                    val p = pivot + rotateVec(local, r)
+                    val p = pivot + swingOff + rotateVec(local, r)
                     val hgt = NUM_HEIGHT * k
                     val wid = hgt * img.width / img.height
                     drawImage(
