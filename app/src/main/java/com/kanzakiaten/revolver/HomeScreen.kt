@@ -17,6 +17,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -204,6 +205,8 @@ fun HomeScreen(
         if (idx in 0 until CHAMBERS && !shown[idx] && itemsState.value.getOrNull(idx) != null) {
             shown[idx] = true
             if (!quiet) sound.play(GunSe.LOAD, view)
+            val full = (0 until CHAMBERS).all { shown[it] || itemsState.value.getOrNull(it) == null }
+            if (full) view.postDelayed({ closeCylinderRef[0]?.invoke() }, 280L)
         } else if (!quiet) {
             sound.play(GunSe.TICK, view)
         }
@@ -229,6 +232,8 @@ fun HomeScreen(
             onSpinConsumed(spinToken)
             sound.play(GunSe.SWAP, view)
             for (i in 0 until CHAMBERS) shown[i] = true
+            cylOpen = false
+            swing.snapTo(0f)
             val target = rotFor(initialSel)
             rot.snapTo(target + 252f)
             rot.animateTo(target, tween(650, easing = FastOutSlowInEasing))
@@ -238,6 +243,48 @@ fun HomeScreen(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
     var pivotForFx by remember { mutableStateOf(Offset.Zero) }
+    // シリンダーを右へスライドさせて開く / 閉じる
+    var cylOpen by remember { mutableStateOf(false) }
+    val openCylinderRef = remember { arrayOfNulls<() -> Unit>(1) }
+    val closeCylinderRef = remember { arrayOfNulls<() -> Unit>(1) }
+    fun openCylinder() {
+        if (cylOpen) return
+        cylOpen = true
+        val rnd = java.util.Random()
+        var n = 0
+        for (i in 0 until CHAMBERS) {
+            val it0 = itemsState.value.getOrNull(i)
+            if (shown[i] && it0 != null) {
+                shown[i] = false
+                val pos = chamberPosHolder[0]?.invoke(i) ?: pivotForFx
+                flying.add(
+                    FlyingIcon(
+                        it0.icon, pos.x, pos.y,
+                        vx = -(300f + rnd.nextFloat() * 700f), vy = -(900f + rnd.nextFloat() * 900f),
+                        spin = (rnd.nextFloat() - 0.5f) * 1400f, t0 = clock + n * 0.04f,
+                    )
+                )
+                n++
+            }
+        }
+        sound.play(GunSe.SWAP, view)
+        view.postDelayed({ sound.play(GunSe.EJECT) }, 140L)
+        view.postDelayed({ sound.play(GunSe.EJECT) }, 280L)
+        scope.launch { swing.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 380f)) }
+    }
+    fun closeCylinder() {
+        var any = false
+        for (i in 0 until CHAMBERS) if (!shown[i]) { shown[i] = true; any = true }
+        val wasOpen = cylOpen
+        cylOpen = false
+        if (any && !wasOpen) sound.play(GunSe.LOAD, view)
+        scope.launch {
+            swing.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 700f))
+            sound.play(GunSe.LOCK, view)
+        }
+    }
+    openCylinderRef[0] = ::openCylinder
+    closeCylinderRef[0] = ::closeCylinder
     var kForFx by remember { mutableFloatStateOf(1f) }
     val rotForFx = rememberUpdatedState(rot.value)
     DisposableEffect(shakeEnabled, lifecycle) {
@@ -249,46 +296,9 @@ fun HomeScreen(
             override fun onSensorChanged(e: android.hardware.SensorEvent) {
                 val x = e.values[0]
                 val now = SystemClock.uptimeMillis()
-                if (kotlin.math.abs(x) < 14f || now - last < 900L) return
+                if (kotlin.math.abs(x) < 11f || now - last < 800L) return
                 last = now
-                if (x < 0f) {
-                    // 左に振る: シリンダーを振り出して中身を全部排出
-                    if ((0 until CHAMBERS).none { shown[it] && itemsState.value.getOrNull(it) != null }) return
-                    val rnd = java.util.Random()
-                    var n = 0
-                    for (i in 0 until CHAMBERS) {
-                        val it0 = itemsState.value.getOrNull(i)
-                        if (shown[i] && it0 != null) {
-                            shown[i] = false
-                            val pos = chamberPosHolder[0]?.invoke(i) ?: pivotForFx
-                            flying.add(
-                                FlyingIcon(
-                                    it0.icon, pos.x, pos.y,
-                                    vx = -(300f + rnd.nextFloat() * 700f), vy = -(900f + rnd.nextFloat() * 900f),
-                                    spin = (rnd.nextFloat() - 0.5f) * 1400f, t0 = clock + n * 0.04f,
-                                )
-                            )
-                            n++
-                        }
-                    }
-                    sound.play(GunSe.SWAP, view)
-                    view.postDelayed({ sound.play(GunSe.EJECT) }, 120L)
-                    view.postDelayed({ sound.play(GunSe.EJECT) }, 260L)
-                    scope.launch {
-                        swing.animateTo(1f, tween(160, easing = FastOutSlowInEasing))
-                        swing.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 300f))
-                    }
-                } else {
-                    // 右に振る: 全弾装填してシリンダーを閉じる
-                    var any = false
-                    for (i in 0 until CHAMBERS) if (!shown[i]) { shown[i] = true; any = true }
-                    scope.launch {
-                        swing.animateTo(0.6f, tween(90))
-                        swing.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 700f))
-                        sound.play(GunSe.LOCK, view)
-                    }
-                    sound.play(if (any) GunSe.LOAD else GunSe.COCK, view)
-                }
+                if (x < 0f) openCylinderRef[0]?.invoke() else closeCylinderRef[0]?.invoke()
             }
             override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
         }
@@ -390,7 +400,7 @@ fun HomeScreen(
                                 if (hit >= 0) {
                                     val cur = selIndex(rot.value)
                                     if (hit == cur) {
-                                        val item = itemsState.value.getOrNull(hit)?.takeIf { shown[hit] }
+                                        val item = itemsState.value.getOrNull(hit)?.takeIf { shown[hit] && !cylOpen }
                                         if (item != null) {
                                             fired = true
                                             val lvl = levelState.value
@@ -524,7 +534,7 @@ fun HomeScreen(
                 val r = rot.value
                 val dst = (SRC_SIZE * k).roundToInt()
                 val sw = swing.value
-                val swingOff = Offset(sw * size.width * 0.10f, sw * size.width * 0.07f)
+                val swingOff = Offset(sw * size.width * 0.18f, sw * size.width * 0.05f)
                 run {
                 withTransform({ translate(swingOff.x, swingOff.y); rotate(r, pivot) }) {
                     drawImage(
@@ -681,7 +691,10 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             MetalButton(R.drawable.btn_apps, R.drawable.cap_apps, "アプリ一覧") { sound.play(GunSe.SWAP, view); onOpenAll() }
-            MetalButton(R.drawable.btn_load, R.drawable.cap_load, "装填設定") { sound.play(GunSe.TAP, view); onOpenLoadout() }
+            MetalButton(
+                R.drawable.btn_load, R.drawable.cap_load, "装填",
+                onLongClick = { sound.play(GunSe.TAP, view); onOpenLoadout() },
+            ) { if (cylOpen) closeCylinder() else openCylinder() }
         }
     }
 }
@@ -724,11 +737,12 @@ private suspend fun spinOrSettle(
 }
 
 @Composable
-private fun MetalButton(icon: Int, caption: Int, desc: String, onClick: () -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun MetalButton(icon: Int, caption: Int, desc: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Column(
         Modifier
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
