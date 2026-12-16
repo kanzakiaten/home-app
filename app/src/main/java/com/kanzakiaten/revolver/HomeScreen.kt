@@ -190,6 +190,9 @@ fun HomeScreen(
     val shown = remember { mutableStateListOf(*Array(CHAMBERS) { true }) }
     val flying = remember { mutableStateListOf<FlyingIcon>() }
     val swing = remember { Animatable(0f) }
+    var cylOpen by remember { mutableStateOf(false) }
+    val openCylinderRef = remember { arrayOfNulls<() -> Unit>(1) }
+    val closeCylinderRef = remember { arrayOfNulls<() -> Unit>(1) }
     var clock by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(flying.size) {
         if (flying.isNotEmpty()) {
@@ -244,9 +247,6 @@ fun HomeScreen(
     val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
     var pivotForFx by remember { mutableStateOf(Offset.Zero) }
     // シリンダーを右へスライドさせて開く / 閉じる
-    var cylOpen by remember { mutableStateOf(false) }
-    val openCylinderRef = remember { arrayOfNulls<() -> Unit>(1) }
-    val closeCylinderRef = remember { arrayOfNulls<() -> Unit>(1) }
     fun openCylinder() {
         if (cylOpen) return
         cylOpen = true
