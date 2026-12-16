@@ -356,7 +356,6 @@ fun HomeScreen(
             sm?.unregisterListener(listener)
         }
     }
-    }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         Image(
