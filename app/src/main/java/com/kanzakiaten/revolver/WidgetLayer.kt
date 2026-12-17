@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -63,12 +64,14 @@ import kotlinx.coroutines.withContext
 @Composable
 fun WidgetLayer(
     sound: GunSound,
+    page: Int = WidgetPage.HOME,
     editing: Boolean,
     onEdit: (Boolean) -> Unit,
     onAdd: () -> Unit,
     onOpenMagazine: () -> Unit,
 ) {
-    val items by WidgetStore.items.collectAsState()
+    val all by WidgetStore.items.collectAsState()
+    val items = all.filter { it.page == page }
     val view = LocalView.current
     val density = LocalDensity.current
     BackHandler(enabled = editing) { onEdit(false) }
@@ -113,7 +116,7 @@ fun WidgetLayer(
                                 .border(2.dp, BrassLight, RoundedCornerShape(12.dp))
                                 .pointerInput(pw.id) {
                                     detectDragGestures(
-                                        onDragEnd = { WidgetStore.update(PlacedWidget(pw.id, x, y, w, h)) },
+                                        onDragEnd = { WidgetStore.update(pw.copy(x = x, y = y, w = w, h = h)) },
                                     ) { change, d ->
                                         change.consume()
                                         x = (x + d.x / density.density).coerceIn(0f, (maxW - w).coerceAtLeast(0f))
@@ -143,7 +146,7 @@ fun WidgetLayer(
                                 .background(Brass)
                                 .pointerInput(pw.id) {
                                     detectDragGestures(
-                                        onDragEnd = { WidgetStore.update(PlacedWidget(pw.id, x, y, w, h)) },
+                                        onDragEnd = { WidgetStore.update(pw.copy(x = x, y = y, w = w, h = h)) },
                                     ) { change, d ->
                                         change.consume()
                                         w = (w + d.x / density.density).coerceIn(60f, maxW - x)
@@ -304,5 +307,91 @@ private fun PickRow(title: String, sub: String, preview: ImageBitmap?, onClick: 
         }
         Spacer(Modifier.width(4.dp))
         Text("›", color = Brass, fontSize = 20.sp)
+    }
+}
+
+// ホームの右にあるウィジェット専用ページ。背景は無地
+@Composable
+fun WidgetPageScreen(
+    sound: GunSound,
+    editing: Boolean,
+    onEdit: (Boolean) -> Unit,
+    onAdd: () -> Unit,
+    onOpenMagazine: () -> Unit,
+    onHome: () -> Unit,
+    onNext: () -> Unit,
+) {
+    BackHandler(enabled = !editing, onBack = onHome)
+    val view = LocalView.current
+    val all by WidgetStore.items.collectAsState()
+    val empty = all.none { it.page == WidgetPage.RIGHT }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xFF101318))
+            .pointerInput(editing) {
+                if (editing) return@pointerInput
+                var dx = 0f
+                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                    onDragStart = { dx = 0f },
+                    onDragEnd = {
+                        val min = 80.dp.toPx()
+                        if (dx > min) { sound.play(GunSe.TAP, view); onHome() }
+                        else if (dx < -min) { sound.play(GunSe.COCK, view); onNext() }
+                    },
+                ) { _, d -> dx += d }
+            }
+            .windowInsetsPadding(WindowInsets.statusBars)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "‹ ホーム", color = Brass, fontSize = 15.sp,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { sound.play(GunSe.TAP, view); onHome() }.padding(10.dp)
+            )
+            Spacer(Modifier.weight(1f))
+            if (!editing) {
+                Text(
+                    "編集", color = Ivory, fontSize = 14.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(22.dp))
+                        .border(1.dp, Color(0xFF3A3F47), RoundedCornerShape(22.dp))
+                        .clickable { sound.play(GunSe.COCK, view); onEdit(true) }
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+        }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            if (empty && !editing) {
+                Column(
+                    Modifier.align(Alignment.Center).padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("ウィジェット置き場", color = Ivory, fontSize = 22.sp, fontFamily = DisplayFont)
+                    Text(
+                        "天気やカレンダーなどを自由に並べられます",
+                        color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp),
+                    )
+                    Text(
+                        "＋ ウィジェットを追加", color = Color(0xFF14110B), fontSize = 15.sp, fontFamily = DisplayFont,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Brass)
+                            .clickable { sound.play(GunSe.TAP, view); onAdd() }
+                            .padding(horizontal = 22.dp, vertical = 12.dp)
+                    )
+                }
+            }
+            WidgetLayer(
+                sound = sound,
+                page = WidgetPage.RIGHT,
+                editing = editing,
+                onEdit = onEdit,
+                onAdd = onAdd,
+                onOpenMagazine = onOpenMagazine,
+            )
+        }
     }
 }

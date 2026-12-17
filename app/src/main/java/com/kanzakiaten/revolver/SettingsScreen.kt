@@ -101,7 +101,8 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
 
         Section("ウィジェット")
         ActionRow("ウィジェットを配置・移動") { sound.play(GunSe.COCK, view); onWidgets() }
-        Hint("ホームのウィジェットを長押し", "配置の編集")
+        Hint("ホームで左にスワイプ", "ウィジェットページ")
+        Hint("ウィジェットを長押し", "配置の編集")
 
         Section("壁紙と背景")
         ActionRow("ロック画面をくるくる回転にする") {

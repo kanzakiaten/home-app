@@ -15,7 +15,13 @@ import kotlin.math.abs
 
 // ホームに置いたウィジェット1つ分。位置とサイズはdp。
 // id > 0 : Androidのウィジェット / id < 0 : このアプリ内蔵のウィジェット
-data class PlacedWidget(val id: Int, val x: Float, val y: Float, val w: Float, val h: Float)
+// page 0 = ホーム / 1 = 右のウィジェットページ
+data class PlacedWidget(val id: Int, val x: Float, val y: Float, val w: Float, val h: Float, val page: Int = 0)
+
+object WidgetPage {
+    const val HOME = 0
+    const val RIGHT = 1
+}
 
 object BuiltinWidget {
     const val AMMO = -1      // 弾数（電池残量）
@@ -53,8 +59,11 @@ object WidgetStore {
         } else {
             _items.value = p.getString("list", "").orEmpty().lines().mapNotNull { line ->
                 val f = line.split(',')
-                if (f.size != 5) null else runCatching {
-                    PlacedWidget(f[0].toInt(), f[1].toFloat(), f[2].toFloat(), f[3].toFloat(), f[4].toFloat())
+                if (f.size < 5) null else runCatching {
+                    PlacedWidget(
+                        f[0].toInt(), f[1].toFloat(), f[2].toFloat(), f[3].toFloat(), f[4].toFloat(),
+                        f.getOrNull(5)?.toIntOrNull() ?: WidgetPage.HOME,
+                    )
                 }.getOrNull()
             }
         }
@@ -63,7 +72,7 @@ object WidgetStore {
     private fun prefs() = appCtx!!.getSharedPreferences(PREF, Context.MODE_PRIVATE)
 
     private fun save() {
-        prefs().edit().putString("list", _items.value.joinToString("\n") { "${it.id},${it.x},${it.y},${it.w},${it.h}" }).apply()
+        prefs().edit().putString("list", _items.value.joinToString("\n") { "${it.id},${it.x},${it.y},${it.w},${it.h},${it.page}" }).apply()
     }
 
     fun add(w: PlacedWidget) { _items.value = _items.value.filter { it.id != w.id } + w; save() }
@@ -74,6 +83,12 @@ object WidgetStore {
         if (id > 0) WidgetHub.delete(id)
     }
     fun has(id: Int) = _items.value.any { it.id == id }
+
+    // 新しく置くときの高さ: そのページで一番下にあるウィジェットのすぐ下
+    fun nextY(page: Int, start: Float): Float {
+        val bottom = _items.value.filter { it.page == page }.maxOfOrNull { it.y + it.h } ?: return start
+        return maxOf(start, bottom + 12f)
+    }
 }
 
 // 長押しを検知できるウィジェット表示（長押しで配置編集に入る）

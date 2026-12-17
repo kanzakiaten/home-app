@@ -22,7 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 
-enum class Screen { Home, All, Loadout, Settings, News, Play, PartAssign, GenreReview, GenreFix, WidgetPick }
+enum class Screen { Home, All, Loadout, Settings, News, Play, PartAssign, GenreReview, GenreFix, WidgetPick, Widgets }
 
 class MainActivity : ComponentActivity() {
     private lateinit var sound: GunSound
@@ -43,6 +43,9 @@ class MainActivity : ComponentActivity() {
     private val editingPart = mutableStateOf("001")
     private val widgetEdit = mutableStateOf(false)
     private val magOpen = mutableStateOf(false)
+    // ウィジェットを追加する先のページ（追加画面を開いたページ）
+    private var widgetTarget = WidgetPage.HOME
+    private fun pageScreen(page: Int) = if (page == WidgetPage.RIGHT) Screen.Widgets else Screen.Home
     private var pendingWidget: Pair<Int, android.appwidget.AppWidgetProviderInfo>? = null
 
     // ウィジェットを置く: ID確保 → 許可 → 設定画面(あれば) → ホームに配置
@@ -84,8 +87,9 @@ class MainActivity : ComponentActivity() {
         val screenW = resources.displayMetrics.widthPixels / d
         val w = (info.minWidth / d).coerceIn(110f, screenW - 32f)
         val h = (info.minHeight / d).coerceIn(48f, 360f)
-        WidgetStore.add(PlacedWidget(id, 16f, 300f, w, h))
-        screen.value = Screen.Home
+        val page = widgetTarget
+        WidgetStore.add(PlacedWidget(id, 16f, WidgetStore.nextY(page, if (page == WidgetPage.HOME) 300f else 16f), w, h, page))
+        screen.value = pageScreen(page)
         widgetEdit.value = true
     }
 
@@ -267,7 +271,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onSwipeRight = { screen.value = Screen.News },
-                                onSwipeLeft = { screen.value = Screen.Play },
+                                onSwipeLeft = { widgetEdit.value = false; screen.value = Screen.Widgets },
                                 level = lvl,
                                 title = if (lvl == 0) "シリンダー選択" else "No.${og + 1}  ${groups[og].name}",
                                 hint = if (lvl == 0) "タップで開く ・ 長押しで編集" else "タップで起動 ・ 戻るでシリンダー選択",
@@ -286,7 +290,7 @@ class MainActivity : ComponentActivity() {
                                         sound = sound,
                                         editing = widgetEdit.value,
                                         onEdit = { widgetEdit.value = it },
-                                        onAdd = { screen.value = Screen.WidgetPick },
+                                        onAdd = { widgetTarget = WidgetPage.HOME; screen.value = Screen.WidgetPick },
                                         onOpenMagazine = { magOpen.value = true },
                                     )
                                 },
@@ -294,16 +298,29 @@ class MainActivity : ComponentActivity() {
                             if (magOpen.value) MagazineSheet(sound = sound, onClose = { magOpen.value = false })
                             }
                         }
+                        Screen.Widgets -> androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                            WidgetPageScreen(
+                                sound = sound,
+                                editing = widgetEdit.value,
+                                onEdit = { widgetEdit.value = it },
+                                onAdd = { widgetTarget = WidgetPage.RIGHT; screen.value = Screen.WidgetPick },
+                                onOpenMagazine = { magOpen.value = true },
+                                onHome = { widgetEdit.value = false; screen.value = Screen.Home },
+                                onNext = { widgetEdit.value = false; screen.value = Screen.Play },
+                            )
+                            if (magOpen.value) MagazineSheet(sound = sound, onClose = { magOpen.value = false })
+                        }
                         Screen.WidgetPick -> WidgetPickerScreen(
                             sound = sound,
                             onPick = { info -> addWidget(info) },
                             onPickBuiltin = { id ->
                                 val (w, h) = BuiltinWidget.defaultSize(id)
-                                WidgetStore.add(PlacedWidget(id, 20f, 300f, w, h))
+                                val page = widgetTarget
+                                WidgetStore.add(PlacedWidget(id, 20f, WidgetStore.nextY(page, if (page == WidgetPage.HOME) 300f else 16f), w, h, page))
                                 widgetEdit.value = true
-                                screen.value = Screen.Home
+                                screen.value = pageScreen(page)
                             },
-                            onBack = goHome,
+                            onBack = { screen.value = pageScreen(widgetTarget) },
                         )
                         Screen.All -> AllAppsScreen(
                             apps = apps,
@@ -344,7 +361,7 @@ class MainActivity : ComponentActivity() {
                         Screen.Settings -> SettingsScreen(
                             prefs = prefs, sound = sound, onBack = goHome,
                             onGenreReview = { screen.value = Screen.GenreReview },
-                            onWidgets = { widgetEdit.value = true; screen.value = Screen.Home },
+                            onWidgets = { widgetEdit.value = true; screen.value = Screen.Widgets },
                         )
                         Screen.GenreReview -> GenreReviewScreen(
                             apps = apps, sound = sound,
