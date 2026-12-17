@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreReview: () -> Unit = {}) {
+fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreReview: () -> Unit = {}, onWidgets: () -> Unit = {}) {
     BackHandler(onBack = onBack)
     val ctx = LocalContext.current
     val view = LocalView.current
@@ -98,6 +98,10 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
             loud = it; prefs.loudShot = it; sound.loudShot = it
             sound.play(GunSe.SHOT, view)
         }
+
+        Section("ウィジェット")
+        ActionRow("ウィジェットを配置・移動") { sound.play(GunSe.COCK, view); onWidgets() }
+        Hint("ホームのウィジェットを長押し", "配置の編集")
 
         Section("壁紙と背景")
         ActionRow("ロック画面をくるくる回転にする") {

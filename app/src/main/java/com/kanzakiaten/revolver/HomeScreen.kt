@@ -166,6 +166,7 @@ fun HomeScreen(
     assignedParts: Set<String> = emptySet(),
     onPartTap: (String) -> Unit = {},
     onPartLong: (String) -> Unit = {},
+    widgetLayer: @Composable () -> Unit = {},
 ) {
     val partTap = rememberUpdatedState(onPartTap)
     val partLong = rememberUpdatedState(onPartLong)
@@ -776,6 +777,9 @@ fun HomeScreen(
         ) {
             Clock(onClock, onDate)
         }
+
+        // ホームに置いたウィジェット
+        widgetLayer()
 
         // 左下ボタン
         Column(

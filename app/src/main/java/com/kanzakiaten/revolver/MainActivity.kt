@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -21,7 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 
-enum class Screen { Home, All, Loadout, Settings, News, Play, PartAssign, GenreReview, GenreFix }
+enum class Screen { Home, All, Loadout, Settings, News, Play, PartAssign, GenreReview, GenreFix, WidgetPick }
 
 class MainActivity : ComponentActivity() {
     private lateinit var sound: GunSound
@@ -40,6 +41,84 @@ class MainActivity : ComponentActivity() {
     private val loadoutGroup = mutableIntStateOf(0)
     private val loadoutSlot = mutableStateOf<Int?>(null)
     private val editingPart = mutableStateOf("001")
+    private val widgetEdit = mutableStateOf(false)
+    private val magOpen = mutableStateOf(false)
+    private var pendingWidget: Pair<Int, android.appwidget.AppWidgetProviderInfo>? = null
+
+    // ウィジェットを置く: ID確保 → 許可 → 設定画面(あれば) → ホームに配置
+    private fun addWidget(info: android.appwidget.AppWidgetProviderInfo) {
+        val id = WidgetHub.host().allocateAppWidgetId()
+        pendingWidget = id to info
+        val allowed = runCatching {
+            WidgetHub.manager().bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null)
+        }.getOrDefault(false)
+        if (allowed) {
+            configureOrPlace()
+        } else {
+            val i = Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile)
+            @Suppress("DEPRECATION")
+            runCatching { startActivityForResult(i, REQ_BIND) }.onFailure { cancelPending() }
+        }
+    }
+
+    private fun configureOrPlace() {
+        val (id, info) = pendingWidget ?: return
+        val optional = android.os.Build.VERSION.SDK_INT >= 31 &&
+            (info.widgetFeatures and android.appwidget.AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL) != 0
+        if (info.configure != null && !optional) {
+            val ok = runCatching {
+                WidgetHub.host().startAppWidgetConfigureActivityForResult(this, id, 0, REQ_CONFIG, null)
+            }.isSuccess
+            if (ok) return
+        }
+        placePending()
+    }
+
+    private fun placePending() {
+        val (id, info) = pendingWidget ?: return
+        pendingWidget = null
+        val d = resources.displayMetrics.density
+        val screenW = resources.displayMetrics.widthPixels / d
+        val w = (info.minWidth / d).coerceIn(110f, screenW - 32f)
+        val h = (info.minHeight / d).coerceIn(48f, 360f)
+        WidgetStore.add(PlacedWidget(id, 16f, 300f, w, h))
+        screen.value = Screen.Home
+        widgetEdit.value = true
+    }
+
+    private fun cancelPending() {
+        pendingWidget?.let { (id, _) -> WidgetHub.delete(id) }
+        pendingWidget = null
+        Toast.makeText(this, "ウィジェットを置けませんでした", Toast.LENGTH_SHORT).show()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            REQ_BIND -> if (resultCode == RESULT_OK) configureOrPlace() else cancelPending()
+            REQ_CONFIG -> if (resultCode == RESULT_OK) placePending() else cancelPending()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        WidgetHub.startListening()
+    }
+
+    override fun onStop() {
+        WidgetHub.stopListening()
+        super.onStop()
+    }
+
+    companion object {
+        private const val REQ_BIND = 7101
+        private const val REQ_CONFIG = 7102
+    }
 
     private fun setLevel(l: Int) {
         if (level.intValue != l) {
@@ -61,6 +140,9 @@ class MainActivity : ComponentActivity() {
         val loadout = Loadout(this)
         val partStore = PartStore(this)
         Genres.load(this)
+        WidgetStore.init(this)
+        WidgetHub.init(this)
+        WidgetHub.cleanup(WidgetStore.items.value.map { it.id }.filter { it > 0 }.toSet())
         callback = repo.registerChanges { reloadTick.intValue = reloadTick.intValue + 1 }
 
         setContent {
@@ -143,6 +225,7 @@ class MainActivity : ComponentActivity() {
                                     k?.let { byKey[it] }?.let { a -> ChamberItem(a.label, a.icon, badges[a.packageName] ?: 0) }
                                 }
                             }
+                            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                             HomeScreen(
                                 items = items,
                                 sound = sound,
@@ -198,8 +281,30 @@ class MainActivity : ComponentActivity() {
                                 assignedParts = parts.keys,
                                 onPartTap = runPart,
                                 onPartLong = { id -> editingPart.value = id; screen.value = Screen.PartAssign },
+                                widgetLayer = {
+                                    WidgetLayer(
+                                        sound = sound,
+                                        editing = widgetEdit.value,
+                                        onEdit = { widgetEdit.value = it },
+                                        onAdd = { screen.value = Screen.WidgetPick },
+                                        onOpenMagazine = { magOpen.value = true },
+                                    )
+                                },
                             )
+                            if (magOpen.value) MagazineSheet(sound = sound, onClose = { magOpen.value = false })
+                            }
                         }
+                        Screen.WidgetPick -> WidgetPickerScreen(
+                            sound = sound,
+                            onPick = { info -> addWidget(info) },
+                            onPickBuiltin = { id ->
+                                val (w, h) = BuiltinWidget.defaultSize(id)
+                                WidgetStore.add(PlacedWidget(id, 20f, 300f, w, h))
+                                widgetEdit.value = true
+                                screen.value = Screen.Home
+                            },
+                            onBack = goHome,
+                        )
                         Screen.All -> AllAppsScreen(
                             apps = apps,
                             sound = sound,
@@ -239,6 +344,7 @@ class MainActivity : ComponentActivity() {
                         Screen.Settings -> SettingsScreen(
                             prefs = prefs, sound = sound, onBack = goHome,
                             onGenreReview = { screen.value = Screen.GenreReview },
+                            onWidgets = { widgetEdit.value = true; screen.value = Screen.Home },
                         )
                         Screen.GenreReview -> GenreReviewScreen(
                             apps = apps, sound = sound,
@@ -291,6 +397,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        magOpen.value = false
+        widgetEdit.value = false
         if (screen.value == Screen.Home) {
             if (level.intValue == 1) setLevel(0)
         } else {
