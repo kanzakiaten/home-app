@@ -51,8 +51,8 @@ object WidgetStore {
         if (!p.getBoolean("init", false)) {
             // 初回: 時計の下に内蔵ウィジェットを2つ置いておく
             _items.value = listOf(
-                PlacedWidget(BuiltinWidget.AMMO, 20f, 196f, 210f, 46f),
-                PlacedWidget(BuiltinWidget.MAGAZINE, 20f, 246f, 210f, 46f),
+                PlacedWidget(BuiltinWidget.AMMO, 16f, 16f, 210f, 46f, WidgetPage.RIGHT),
+                PlacedWidget(BuiltinWidget.MAGAZINE, 16f, 74f, 210f, 46f, WidgetPage.RIGHT),
             )
             save()
             p.edit().putBoolean("init", true).apply()
@@ -67,9 +67,26 @@ object WidgetStore {
                 }.getOrNull()
             }
         }
+        moveHomeWidgetsRight()
     }
 
     private fun prefs() = appCtx!!.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+
+    // ホームに置いていたウィジェットは、右のウィジェットページへ移す（1回だけ）
+    private fun moveHomeWidgetsRight() {
+        val p = prefs()
+        if (p.getBoolean("moved_right_v1", false)) return
+        var y = 16f
+        _items.value = _items.value.map { w ->
+            if (w.page == WidgetPage.HOME) {
+                val moved = w.copy(page = WidgetPage.RIGHT, x = 16f, y = y)
+                y += w.h + 12f
+                moved
+            } else w
+        }
+        save()
+        p.edit().putBoolean("moved_right_v1", true).apply()
+    }
 
     private fun save() {
         prefs().edit().putString("list", _items.value.joinToString("\n") { "${it.id},${it.x},${it.y},${it.w},${it.h},${it.page}" }).apply()

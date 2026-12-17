@@ -1,5 +1,7 @@
 package com.kanzakiaten.revolver
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+
 import android.appwidget.AppWidgetProviderInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
@@ -332,7 +334,7 @@ fun WidgetPageScreen(
             .pointerInput(editing) {
                 if (editing) return@pointerInput
                 var dx = 0f
-                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                detectHorizontalDragGestures(
                     onDragStart = { dx = 0f },
                     onDragEnd = {
                         val min = 80.dp.toPx()

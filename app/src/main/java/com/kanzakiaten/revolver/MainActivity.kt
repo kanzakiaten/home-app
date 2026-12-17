@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
     private val widgetEdit = mutableStateOf(false)
     private val magOpen = mutableStateOf(false)
     // ウィジェットを追加する先のページ（追加画面を開いたページ）
-    private var widgetTarget = WidgetPage.HOME
+    private var widgetTarget = WidgetPage.RIGHT
     private fun pageScreen(page: Int) = if (page == WidgetPage.RIGHT) Screen.Widgets else Screen.Home
     private var pendingWidget: Pair<Int, android.appwidget.AppWidgetProviderInfo>? = null
 
@@ -285,15 +285,6 @@ class MainActivity : ComponentActivity() {
                                 assignedParts = parts.keys,
                                 onPartTap = runPart,
                                 onPartLong = { id -> editingPart.value = id; screen.value = Screen.PartAssign },
-                                widgetLayer = {
-                                    WidgetLayer(
-                                        sound = sound,
-                                        editing = widgetEdit.value,
-                                        onEdit = { widgetEdit.value = it },
-                                        onAdd = { widgetTarget = WidgetPage.HOME; screen.value = Screen.WidgetPick },
-                                        onOpenMagazine = { magOpen.value = true },
-                                    )
-                                },
                             )
                             if (magOpen.value) MagazineSheet(sound = sound, onClose = { magOpen.value = false })
                             }
