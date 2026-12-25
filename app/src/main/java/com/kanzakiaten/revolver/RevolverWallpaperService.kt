@@ -28,6 +28,7 @@ class RevolverWallpaperService : WallpaperService() {
         private var h = 0
         private var bgSrc: Bitmap? = null
         private var cylSrc: Bitmap? = null
+        private var finish = 0
         private var numSrc: List<Bitmap> = emptyList()
         private var bg: Bitmap? = null
         private var cyl: Bitmap? = null
@@ -44,7 +45,8 @@ class RevolverWallpaperService : WallpaperService() {
             super.onCreate(surfaceHolder)
             val o = BitmapFactory.Options().apply { inScaled = false }
             bgSrc = BitmapFactory.decodeResource(resources, R.drawable.lock_bg, o)
-            cylSrc = BitmapFactory.decodeResource(resources, R.drawable.cylinder, o)
+            finish = Progress.finishRes(this@RevolverWallpaperService)
+            cylSrc = BitmapFactory.decodeResource(resources, finish, o)
             numSrc = listOf(
                 R.drawable.num_1, R.drawable.num_2, R.drawable.num_3, R.drawable.num_4, R.drawable.num_5,
                 R.drawable.num_6, R.drawable.num_7, R.drawable.num_8, R.drawable.num_9, R.drawable.num_10,
@@ -69,6 +71,17 @@ class RevolverWallpaperService : WallpaperService() {
 
         override fun onVisibilityChanged(v: Boolean) {
             visible = v
+            // ホームで仕上げを替えたら、こちらも合わせる
+            val now = Progress.finishRes(this@RevolverWallpaperService)
+            if (v && now != finish) {
+                finish = now
+                val c = BitmapFactory.decodeResource(resources, now, BitmapFactory.Options().apply { inScaled = false })
+                cylSrc = c
+                if (w > 0) {
+                    val size = (1254f * k).roundToInt().coerceAtLeast(1)
+                    cyl = Bitmap.createScaledBitmap(c, size, size, true)
+                }
+            }
             handler.removeCallbacks(frame)
             if (v) handler.post(frame)
         }

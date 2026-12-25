@@ -109,6 +109,7 @@ class AppRepository(private val ctx: Context) {
             } else null
             launcherApps.startMainActivity(app.component, app.user, from, opts)
             Usage.record(app.key)
+            Progress.shot()
         } catch (_: Exception) {
         }
     }

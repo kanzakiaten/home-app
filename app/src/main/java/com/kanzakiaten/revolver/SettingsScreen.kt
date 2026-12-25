@@ -63,6 +63,7 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
         lifecycle.addObserver(ob)
         onDispose { lifecycle.removeObserver(ob) }
     }
+    var rewards by remember { mutableStateOf(prefs.rewards) }
     var oneTap by remember { mutableStateOf(prefs.oneTap) }
     var gun by remember { mutableStateOf(prefs.gunOn) }
     val scope = rememberCoroutineScope()
@@ -110,6 +111,11 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
         ToggleRow("構えて撃つ", "", gun) {
             gun = it; prefs.gunOn = it
             sound.play(if (it) GunSe.COCK else GunSe.DRY, view)
+        }
+
+        ToggleRow("ランクとごほうび", "", rewards) {
+            rewards = it; prefs.rewards = it; Progress.enabled = it
+            sound.play(if (it) GunSe.LOAD else GunSe.EJECT, view)
         }
 
         Section("アプリ")

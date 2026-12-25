@@ -23,7 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
 
-enum class Screen { Home, All, Loadout, Settings, News, Play, PartAssign, GenreReview, GenreFix, WidgetPick, Widgets }
+enum class Screen { Home, All, Loadout, Settings, News, Play, PartAssign, GenreReview, GenreFix, WidgetPick, Widgets, Locker }
 
 // 左右のページは横からすべり込ませる。前の画面は残さず、すぐ消す
 private fun pageX(s: Screen): Int? = when (s) {
@@ -153,6 +153,11 @@ class MainActivity : ComponentActivity() {
         WidgetHub.startListening()
     }
 
+    override fun onResume() {
+        super.onResume()
+        Progress.flush()
+    }
+
     override fun onStop() {
         WidgetHub.stopListening()
         super.onStop()
@@ -196,6 +201,8 @@ class MainActivity : ComponentActivity() {
         val partStore = PartStore(this)
         Genres.load(this)
         Usage.init(this)
+        Progress.init(this)
+        Progress.enabled = prefs.rewards
         WidgetStore.init(this)
         WidgetHub.init(this)
         WidgetHub.cleanup(WidgetStore.items.value.map { it.id }.filter { it > 0 }.toSet())
@@ -239,6 +246,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                     PartFn.NEWS -> screen.value = Screen.News
                                     PartFn.PLAY -> screen.value = Screen.Play
+                                    PartFn.LOCKER -> screen.value = Screen.Locker
                                     PartFn.ALL -> screen.value = Screen.All
                                     PartFn.LOADOUT -> { loadoutSlot.value = null; screen.value = Screen.Loadout }
                                     PartFn.SETTINGS -> screen.value = Screen.Settings
@@ -272,6 +280,11 @@ class MainActivity : ComponentActivity() {
                         scores.entries.filter { it.value > 0.2f }.sortedByDescending { it.value }
                             .mapNotNull { byKey[it.key] }.take(4)
                     }
+                    // 金弾を隠す。拾ったら次の場所へ
+                    val stats by Progress.state.collectAsState()
+                    LaunchedEffect(groups, byKey, stats.day, stats.goldToday) {
+                        if (byKey.isNotEmpty()) Progress.placeGold(groups) { it in byKey }
+                    }
                     PageSlide(screen.value) {
                     when (screen.value) {
                         Screen.Home -> {
@@ -296,6 +309,7 @@ class MainActivity : ComponentActivity() {
                                     if (level.intValue == 0) {
                                         groupSel.intValue = i
                                         openGroup.intValue = i
+                                        Progress.opened(i)
                                         setLevel(1)
                                     } else {
                                         groups[openGroup.intValue].slots.getOrNull(i)?.let { byKey[it] }?.let { a ->
@@ -346,6 +360,16 @@ class MainActivity : ComponentActivity() {
                                 onSpinConsumed = { consumedToken.intValue = it },
                                 onBackLevel = { setLevel(0) },
                                 oneTap = prefs.oneTap,
+                                rewards = prefs.rewards,
+                                gold = when {
+                                    !prefs.rewards || stats.goldKey.isEmpty() || stats.goldToday >= Progress.GOLD_PER_DAY -> -1
+                                    lvl == 0 -> stats.goldGroup
+                                    og == stats.goldGroup -> groups[og].slots.indexOf(stats.goldKey)
+                                    else -> -1
+                                },
+                                onGold = { Progress.takeGold() },
+                                onBigSpin = { Progress.bump("spin") },
+                                onLocker = { screen.value = Screen.Locker },
                                 often = often,
                                 onOften = { a ->
                                     window.decorView.postDelayed({ sound.play(GunSe.EJECT) }, 260L)
@@ -470,6 +494,7 @@ class MainActivity : ComponentActivity() {
                         )
                         Screen.News -> NewsScreen(sound = sound, onBack = goHome)
                         Screen.Play -> PlayScreen(sound = sound, onBack = goHome)
+                        Screen.Locker -> LockerScreen(sound = sound, onPlay = { screen.value = Screen.Play }, onBack = goHome)
                         Screen.PartAssign -> PartAssignScreen(
                             partId = editingPart.value,
                             current = parts[editingPart.value],
@@ -485,6 +510,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     }
+                    if (screen.value == Screen.Home || screen.value == Screen.Locker) RewardLayer(sound)
                 }
             }
         }

@@ -78,6 +78,7 @@ enum class PartFn(val label: String) {
     LOCK("画面オフ"),
     NEWS("ニュース"),
     PLAY("射的場"),
+    LOCKER("ガンロッカー"),
     ALL("アプリ一覧"),
     LOADOUT("装填設定"),
     SETTINGS("ホーム設定"),

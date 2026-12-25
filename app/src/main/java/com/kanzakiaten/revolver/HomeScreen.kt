@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -135,6 +136,8 @@ private val DIGITS = mapOf(
 
 data class FlyingIcon(val icon: ImageBitmap, val x0: Float, val y0: Float, val vx: Float, val vy: Float, val spin: Float, val t0: Float)
 
+data class Spark(val x0: Float, val y0: Float, val vx: Float, val vy: Float, val t0: Float)
+
 data class ChamberItem(val label: String, val icon: ImageBitmap, val badge: Int)
 
 @Composable
@@ -172,6 +175,11 @@ fun HomeScreen(
     often: List<AppEntry> = emptyList(),
     onOften: (AppEntry) -> Unit = {},
     onOftenLong: (AppEntry) -> Unit = {},
+    rewards: Boolean = true,
+    gold: Int = -1,
+    onGold: () -> Unit = {},
+    onBigSpin: () -> Unit = {},
+    onLocker: () -> Unit = {},
 ) {
     val partTap = rememberUpdatedState(onPartTap)
     val partLong = rememberUpdatedState(onPartLong)
@@ -181,7 +189,10 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val rot = remember { Animatable(rotFor(initialSel())) }
     val chamberPosHolder = remember { arrayOfNulls<(Int) -> Offset>(1) }
-    val cyl: ImageBitmap = art(R.drawable.cylinder)
+    val cyl: ImageBitmap = cylinderArt()
+    val stats by Progress.state.collectAsState()
+    // 金色系の仕上げでは番号を濃い刻印色にする
+    val numTint = if (FINISHES[stats.finish].darkNumbers) androidx.compose.ui.graphics.ColorFilter.tint(Color(0xFF2B1804)) else null
     val numbers: List<ImageBitmap> = NUMS.map { art(it) }
     val itemsState = rememberUpdatedState(items)
     val levelState = rememberUpdatedState(level)
@@ -204,13 +215,17 @@ fun HomeScreen(
     val openCylinderRef = remember { arrayOfNulls<() -> Unit>(1) }
     val closeCylinderRef = remember { arrayOfNulls<() -> Unit>(1) }
     var clock by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(flying.size) {
-        if (flying.isNotEmpty()) {
+    // 勢いよく回したときに縁から散る火花
+    val sparks = remember { mutableStateListOf<Spark>() }
+    val moving by remember { androidx.compose.runtime.derivedStateOf { flying.isNotEmpty() || sparks.isNotEmpty() } }
+    LaunchedEffect(moving) {
+        if (moving) {
             val start = withFrameNanos { it }
             val base = clock
-            while (flying.isNotEmpty()) {
+            while (flying.isNotEmpty() || sparks.isNotEmpty()) {
                 withFrameNanos { clock = base + (it - start) / 1_000_000_000f }
                 flying.removeAll { clock - it.t0 > 2.2f }
+                sparks.removeAll { clock - it.t0 > 0.55f }
             }
         }
     }
@@ -222,6 +237,28 @@ fun HomeScreen(
             if (full) view.postDelayed({ closeCylinderRef[0]?.invoke() }, 280L)
         } else if (!quiet) {
             sound.play(GunSe.TICK, view)
+        }
+    }
+    // 金弾: 選択位置まで回してくると手に入る。隠れている薬室はときどき光る
+    val glint = remember { Animatable(0f) }
+    val goldNow = rememberUpdatedState(onGold)
+    val bigSpin = rememberUpdatedState(onBigSpin)
+    val goldFlash = remember { Animatable(0f) }
+    LaunchedEffect(gold, level) {
+        glint.snapTo(0f)
+        while (gold >= 0) {
+            delay(700)
+            glint.animateTo(1f, tween(260))
+            glint.animateTo(0f, tween(620))
+            delay(1100)
+        }
+    }
+    LaunchedEffect(sel, gold, level) {
+        if (level == 1 && gold >= 0 && sel == gold) {
+            delay(320)
+            sound.play(GunSe.LOCK, view)
+            goldNow.value()
+            scope.launch { goldFlash.snapTo(1f); goldFlash.animateTo(0f, tween(700)) }
         }
     }
     val selChanged = rememberUpdatedState(onSelChanged)
@@ -582,7 +619,28 @@ fun HomeScreen(
                                 if (active) {
                                     active = false
                                     val v = angularVelocity(samples)
-                                    scope.launch { spinOrSettle(rot, v, sound, view, onPass = { idx, quiet -> passChamber(idx, quiet) }) }
+                                    if (abs(v) > 2200f) bigSpin.value()
+                                    var lastPass = 0L
+                                    val dir = if (v >= 0f) 1f else -1f
+                                    scope.launch {
+                                        spinOrSettle(rot, v, sound, view, onPass = { idx, quiet ->
+                                            passChamber(idx, quiet)
+                                            val now = SystemClock.uptimeMillis()
+                                            val gap = now - lastPass
+                                            lastPass = now
+                                            // 1薬室を45ms以内で通り過ぎる速さのときだけ
+                                            if (gap < 45L && sparks.size < 90) {
+                                                val from = pivot + Offset(-0.7071f, -0.7071f) * (outerR * 0.985f)
+                                                repeat(5) {
+                                                    val sp = 700f + Math.random().toFloat() * 1500f
+                                                    val spread = (Math.random().toFloat() - 0.5f) * 0.9f
+                                                    // 回転方向（接線）へ飛ばす
+                                                    val t = rotateVec(Offset(0.7071f, -0.7071f) * dir, spread * 57f)
+                                                    sparks.add(Spark(from.x, from.y, t.x * sp, t.y * sp, clock))
+                                                }
+                                            }
+                                        })
+                                    }
                                 }
                             },
                             onDragCancel = {
@@ -664,6 +722,7 @@ fun HomeScreen(
                         dstOffset = IntOffset((p.x - wid / 2f).roundToInt(), (p.y - hgt / 2f).roundToInt()),
                         dstSize = IntSize(wid.roundToInt(), hgt.roundToInt()),
                         filterQuality = FilterQuality.High,
+                        colorFilter = numTint,
                     )
                 }
                 }
@@ -675,6 +734,16 @@ fun HomeScreen(
                     if (i == curSel) {
                         drawCircle(Color(0x55E2BE7A), radius = iconPx / 2f + 18f, center = p)
                         drawCircle(BrassLight, radius = iconPx / 2f + 2f, center = p, style = Stroke(width = 5f))
+                    }
+                    if (i == gold) {
+                        val g = glint.value
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                listOf(Color(0xFFFFD75A).copy(alpha = 0.35f + 0.6f * g), Color.Transparent),
+                                center = p, radius = iconPx * (0.62f + 0.3f * g),
+                            ),
+                            radius = iconPx * (0.62f + 0.3f * g), center = p,
+                        )
                     }
                     val item = items.getOrNull(i)?.takeIf { shown[i] }
                     if (item != null) {
@@ -715,6 +784,21 @@ fun HomeScreen(
                             )
                         }
                     }
+                }
+                sparks.forEach { s ->
+                    val t = clock - s.t0
+                    if (t >= 0f) {
+                        val life = (1f - t / 0.55f).coerceIn(0f, 1f)
+                        val at = Offset(s.x0 + s.vx * t, s.y0 + s.vy * t + 0.5f * 2600f * t * t)
+                        val tail = Offset(s.vx, s.vy + 2600f * t) * 0.016f
+                        drawLine(Color(0xFFFFD27A).copy(alpha = life), at - tail, at, strokeWidth = 5f * life + 1f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    }
+                }
+                val gl = goldFlash.value
+                if (gl > 0f) {
+                    val c = pivot + Offset(-0.7071f, -0.7071f) * (352f * k)
+                    drawCircle(Color(0xFFFFD75A).copy(alpha = gl), radius = iconPx * (0.6f + 1.6f * (1f - gl)), center = c, style = Stroke(10f * gl + 1f))
+                    drawRect(Color(0xFFFFE08A).copy(alpha = 0.16f * gl))
                 }
                 val gf = gunFlash.value
                 if (gf > 0f) {
@@ -775,6 +859,15 @@ fun HomeScreen(
                                 .clickable { onBackLevel() }
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         )
+                    } else if (rewards) {
+                        Text(
+                            "Lv.${Progress.level(stats.xp)}", color = Color(0xFF14110B), fontSize = 12.sp, fontFamily = DisplayFont,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(BrassLight)
+                                .clickable { sound.play(GunSe.COCK, view); onLocker() }
+                                .padding(horizontal = 11.dp, vertical = 4.dp)
+                        )
                     }
                 }
                 Text(
@@ -786,6 +879,14 @@ fun HomeScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+                if (rewards) {
+                    XpBar(
+                        stats.xp,
+                        Modifier.padding(top = 10.dp, bottom = if (often.isEmpty()) 2.dp else 6.dp).fillMaxWidth().height(4.dp),
+                    )
+                } else if (often.isNotEmpty()) {
+                    Box(Modifier.padding(top = 10.dp, bottom = 6.dp).fillMaxWidth().height(1.dp).background(Brass.copy(alpha = 0.3f)))
+                }
                 if (often.isNotEmpty()) OftenRow(often, badges, sound, onOften, onOftenLong)
             }
         }
@@ -849,7 +950,6 @@ private fun OftenRow(
     onTap: (AppEntry) -> Unit, onLong: (AppEntry) -> Unit,
 ) {
     val view = LocalView.current
-    Box(Modifier.padding(top = 10.dp, bottom = 6.dp).fillMaxWidth().height(1.dp).background(Brass.copy(alpha = 0.3f)))
     Row(Modifier.fillMaxWidth()) {
         apps.forEach { a ->
             Box(

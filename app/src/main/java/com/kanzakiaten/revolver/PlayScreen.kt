@@ -2,6 +2,12 @@ package com.kanzakiaten.revolver
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -81,21 +87,44 @@ private val LANES = listOf(
     Lane(0.56f, 0.7f, 4.0f, 1.15f),
 )
 
-// ただ遊ぶだけの射的場。上の的を撃ち、下のシリンダーを回して弾を込める
+private const val RUN_SEC = 30f
+private val GOLD_TIMES = listOf(6f, 15f, 24f)
+// 5連続ごとに倍率が上がる（最大4倍）
+private fun multi(combo: Int) = (1 + combo / 5).coerceAtMost(4)
+
+// 30秒の射的場。上の的を撃ち、下のシリンダーを回して弾を込める
 @Composable
 fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val view = LocalView.current
     val wall: ImageBitmap = art(R.drawable.wallpaper)
-    val cyl: ImageBitmap = art(R.drawable.cylinder)
+    val cyl: ImageBitmap = cylinderArt()
 
     var time by remember { mutableFloatStateOf(0f) }
     var score by remember { mutableIntStateOf(0) }
-    var best by remember { mutableIntStateOf(0) }
+    var best by remember { mutableIntStateOf(Progress.state.value.best) }
+    // 1回30秒。最初の1発で時計が動き出す
+    var startAt by remember { mutableFloatStateOf(-1f) }
+    var over by remember { mutableStateOf(false) }
+    var overAt by remember { mutableFloatStateOf(0f) }
+    var combo by remember { mutableIntStateOf(0) }
+    var maxCombo by remember { mutableIntStateOf(0) }
+    var newBest by remember { mutableStateOf(false) }
+    var gained by remember { mutableIntStateOf(0) }
+    // 的の動き。終盤ほど速くなる
+    var sway by remember { mutableFloatStateOf(0f) }
+    // ときどき横切る金の的
+    var goldAt by remember { mutableFloatStateOf(-1f) }
+    var goldDir by remember { mutableFloatStateOf(1f) }
+    var goldHit by remember { mutableStateOf(false) }
     // 薬室ごとの装填状態（上の位置で撃つ・込める）
     // 0 = 空, 1 = 実包
     val loaded = remember { mutableStateListOf(*Array(10) { 1 }) }
     val liveImg: ImageBitmap = art(R.drawable.cartridge_live)
+    fun restart() {
+        score = 0; combo = 0; maxCombo = 0; startAt = -1f; over = false; newBest = false; goldAt = -1f
+        for (i in 0 until 10) loaded[i] = 1
+    }
     val casings = remember { mutableStateListOf<Casing>() }
     val cylRot = remember { androidx.compose.animation.core.Animatable(0f) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -115,7 +144,29 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         val start = withFrameNanos { it }
         while (true) {
-            withFrameNanos { time = (it - start) / 1_000_000_000f }
+            withFrameNanos {
+                val t = (it - start) / 1_000_000_000f
+                val dt = (t - time).coerceIn(0f, 0.1f)
+                time = t
+                val run = if (startAt >= 0f && !over) ((t - startAt) / RUN_SEC).coerceIn(0f, 1f) else 0f
+                sway += dt * (1f + 0.9f * run)
+                if (startAt >= 0f && !over) {
+                    // 金の的は 6, 15, 24 秒に出る
+                    val e = t - startAt
+                    for (g in GOLD_TIMES) if (e >= g && e < g + 0.1f && (goldAt < 0f || t - goldAt > 3f)) {
+                        goldAt = t; goldHit = false; goldDir = -goldDir
+                        sound.play(GunSe.LOCK)
+                    }
+                    if (e >= RUN_SEC) {
+                        over = true
+                        overAt = t
+                        newBest = score > Progress.state.value.best
+                        gained = Progress.played(score, maxCombo)
+                        best = Progress.state.value.best
+                        sound.play(if (newBest) GunSe.SWAP else GunSe.LOCK)
+                    }
+                }
+            }
         }
     }
 
@@ -146,15 +197,25 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
 
         fun targetPos(i: Int, t: Float): Offset {
             val l = LANES[i]
-            return Offset(w / 2f + w * 0.32f * sin(t * l.speed + l.phase), h * l.y)
+            return Offset(w / 2f + w * 0.32f * sin(sway * l.speed + l.phase), h * l.y)
+        }
+
+        val goldR = w * 0.075f
+        fun goldPos(t: Float): Offset? {
+            if (goldAt < 0f || goldHit || over) return null
+            val u = (t - goldAt) / 2.3f
+            if (u !in 0f..1f) return null
+            val x = -goldR + (w + goldR * 2f) * u
+            return Offset(if (goldDir > 0f) x else w - x, h * 0.145f + goldR * 0.35f * sin(u * 14f))
         }
 
         Canvas(
             Modifier
                 .fillMaxSize()
                 .pointerInput(w, h) {
-                    detectTapGestures(onTap = { p ->
-                        if (p.y < rangeBottom) {
+                    // 指を離すのを待たず、触れた瞬間に撃つ
+                    detectTapGestures(onPress = { p ->
+                        if (p.y < rangeBottom && !over) {
                             // 撃鉄を起こすとシリンダーが1つ進み、上に来た薬室を撃つ
                             val cur = cylRot.value
                             val base = (cur / 36f).roundToInt() * 36f
@@ -166,6 +227,7 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                                 sound.play(GunSe.DRY, view)
                             } else {
                                 loaded[top] = 0
+                                if (startAt < 0f) startAt = time
                                 sound.play(GunSe.SHOT, view)
                                 // 排莢: 薬莢が上の薬室から飛び出す
                                 val kk = cylD / SRC_SIZE
@@ -186,26 +248,37 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                                 flashAt = p
                                 flashTime = time
                                 var hit = false
-                                for (i in LANES.indices) {
+                                val gp = goldPos(time)
+                                if (gp != null && (p - gp).getDistance() <= goldR * 1.15f) {
+                                    goldHit = true
+                                    hit = true
+                                    combo++
+                                    lastPoints = 30 * multi(combo)
+                                    score += lastPoints
+                                    sound.play(GunSe.COCK, view)
+                                }
+                                if (!hit) for (i in LANES.indices) {
                                     if (time < downUntil[i]) continue
                                     val c = targetPos(i, time)
                                     val r = baseR * LANES[i].size
                                     val d = (p - c).getDistance() / r
                                     if (d <= 1f) {
-                                        val pts = when {
+                                        combo++
+                                        val pts = multi(combo) * when {
                                             d < 0.22f -> 10
                                             d < 0.55f -> 5
                                             else -> 2
                                         }
                                         score += pts
-                                        if (score > best) best = score
                                         lastPoints = pts
                                         downUntil[i] = time + 1.1f
                                         hit = true
                                         break
                                     }
                                 }
+                                if (combo > maxCombo) maxCombo = combo
                                 if (!hit) {
+                                    combo = 0
                                     lastPoints = 0
                                     holes.add(p)
                                     if (holes.size > 24) holes.removeAt(0)
@@ -302,6 +375,17 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
                 }
                 drawOval(Color(0xFF6B4A1C), Offset(c.x - r, c.y - r * sy), Size(r * 2f, r * 2f * sy), style = Stroke(3f))
             }
+            // 金の的
+            goldPos(time)?.let { c ->
+                drawCircle(
+                    brush = Brush.radialGradient(listOf(Color(0xAAFFD75A), Color.Transparent), c, goldR * 1.9f),
+                    radius = goldR * 1.9f, center = c,
+                )
+                drawCircle(Color(0xFFFFE9A0), goldR, c)
+                drawCircle(Color(0xFFC98A12), goldR * 0.74f, c)
+                drawCircle(Color(0xFFFFD75A), goldR * 0.46f, c)
+                drawCircle(Color(0xFF7A4B06), goldR, c, style = Stroke(4f))
+            }
             // 発射の閃光
             val fa = flashAt
             val ft = time - flashTime
@@ -368,6 +452,48 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
             Spacer(Modifier.weight(1f))
             Text("BEST $best", color = Muted, fontSize = 13.sp, fontFamily = DisplayFont)
             Text("  $score", color = Ivory, fontSize = 30.sp, fontFamily = DisplayFont)
+        }
+        // 残り時間（細い帯）と連続命中
+        val left = if (startAt < 0f) 1f else (1f - (time - startAt) / RUN_SEC).coerceIn(0f, 1f)
+        val hot = left < 0.17f
+        Box(
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(start = 20.dp, end = 20.dp, top = 54.dp)
+                .height(5.dp).clip(CircleShape).background(Color(0xFF2A2417))
+        ) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(left).background(if (hot) Color(0xFFE0573E) else BrassLight))
+        }
+        if (combo >= 2 && !over) {
+            Text(
+                if (multi(combo) > 1) "$combo 連続  ×${multi(combo)}" else "$combo 連続",
+                color = if (multi(combo) > 1) BrassLight else Ivory, fontSize = (15 + 3 * multi(combo)).sp, fontFamily = DisplayFont,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.655f).toDp() }),
+            )
+        }
+        // 直後の連打で誤って押さないよう、少し待ってから結果を出す
+        if (over && time - overAt > 0.45f) {
+            Column(
+                Modifier.fillMaxSize().background(Color(0xD907080A)).pointerInput(Unit) { detectTapGestures { } },
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(if (newBest) "新記録" else "結果", color = if (newBest) BrassLight else Brass, fontSize = 18.sp, fontFamily = DisplayFont, letterSpacing = 6.sp)
+                Text("$score", color = Ivory, fontSize = 76.sp, fontFamily = DisplayFont)
+                Text("BEST $best", color = Muted, fontSize = 15.sp, fontFamily = DisplayFont)
+                Text(
+                    "最大 $maxCombo 連続" + if (gained > 0) "　ランク +$gained" else "",
+                    color = Brass, fontSize = 15.sp, fontFamily = DisplayFont, modifier = Modifier.padding(top = 14.dp),
+                )
+                Text(
+                    "もう一度", color = Color(0xFF14110B), fontSize = 19.sp, fontFamily = DisplayFont,
+                    modifier = Modifier.padding(top = 34.dp).clip(CircleShape).background(BrassLight)
+                        .clickable { sound.play(GunSe.SWAP, view); restart() }.padding(horizontal = 52.dp, vertical = 16.dp),
+                )
+                Text(
+                    "ホーム", color = Muted, fontSize = 15.sp,
+                    modifier = Modifier.padding(top = 10.dp).clip(CircleShape)
+                        .clickable { sound.play(GunSe.TAP, view); onBack() }.padding(horizontal = 28.dp, vertical = 12.dp),
+                )
+            }
         }
         val ft = time - flashTime
         if (ft < 0.6f && lastPoints > 0) {

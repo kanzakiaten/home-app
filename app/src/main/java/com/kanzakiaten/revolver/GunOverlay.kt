@@ -48,7 +48,7 @@ class GunState {
 fun GunOverlay(g: GunState, sound: GunSound, view: View) {
     val s = g.slide.value
     if (s <= 0.001f) return
-    val cyl: ImageBitmap = art(R.drawable.cylinder)
+    val cyl: ImageBitmap = cylinderArt()
     val live: ImageBitmap = art(R.drawable.cartridge_live)
     val scope = rememberCoroutineScope()
     BoxWithConstraints(Modifier.fillMaxSize()) {

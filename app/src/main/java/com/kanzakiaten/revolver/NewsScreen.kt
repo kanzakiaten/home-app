@@ -220,7 +220,7 @@ fun NewsScreen(sound: GunSound, onBack: () -> Unit) {
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                 .background(if (idx == 0) Color(0xFF1E1A12) else PanelBg)
                                 .border(1.dp, if (idx == 0) Brass else Line, RoundedCornerShape(14.dp))
-                                .clickable { sound.play(GunSe.SHOT, view); openUrl(ctx, n.link) }
+                                .clickable { sound.play(GunSe.SHOT, view); Progress.bump("news"); openUrl(ctx, n.link) }
                                 .padding(horizontal = 14.dp, vertical = 12.dp)
                         ) {
                             Text(
