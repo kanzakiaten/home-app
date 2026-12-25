@@ -111,7 +111,7 @@ object RevolverIcons {
         if (l.isEmpty()) return null
         return entries.firstOrNull { e ->
             val k = e.label.lowercase()
-            l == k || e.label !in EXACT_ONLY && k.length >= 2 && l.startsWith(k) || l.length >= 2 && k.startsWith(l))
+            l == k || e.label !in EXACT_ONLY && k.length >= 2 && l.startsWith(k) || l.length >= 2 && k.startsWith(l)
         }?.drawable
     }
 }
