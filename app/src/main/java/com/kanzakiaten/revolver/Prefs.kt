@@ -20,6 +20,9 @@ class Prefs(ctx: Context) {
     var shakeOn: Boolean
         get() = p.getBoolean("shake", true)
         set(v) = p.edit().putBoolean("shake", v).apply()
+    var showEvent: Boolean
+        get() = p.getBoolean("show_event", false)
+        set(v) = p.edit().putBoolean("show_event", v).apply()
     var rewards: Boolean
         get() = p.getBoolean("rewards", true)
         set(v) = p.edit().putBoolean("rewards", v).apply()
@@ -52,6 +55,12 @@ object SystemActions {
         } catch (_: Throwable) {
         }
     }
+
+    fun webSearch(ctx: Context, q: String) =
+        start(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q.trim()))))
+
+    fun storeSearch(ctx: Context, q: String) =
+        start(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + Uri.encode(q.trim()) + "&c=apps")))
 
     fun openAlarms(ctx: Context) = start(ctx, Intent(AlarmClock.ACTION_SHOW_ALARMS))
 

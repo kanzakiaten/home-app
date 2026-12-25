@@ -33,7 +33,12 @@ data class AppEntry(
     val custom: Boolean,
     val category: Int = -1,
     val installedAt: Long = 0L,
+    // 固定したショートカット（Webページやトークなど）のとき
+    val shortcut: android.content.pm.ShortcutInfo? = null,
 )
+
+// 通知の数はアプリ本体にだけ付ける
+fun Map<String, Int>.of(a: AppEntry): Int = if (a.shortcut != null) 0 else this[a.packageName] ?: 0
 
 class AppRepository(private val ctx: Context) {
     private val launcherApps = ctx.getSystemService(LauncherApps::class.java)
@@ -59,7 +64,7 @@ class AppRepository(private val ctx: Context) {
                 val icon = if (res != null) {
                     cache.getOrPut(res) { decodeScaled(res, BitmapFactory.Options().apply { inScaled = false }).asImageBitmap() }
                 } else {
-                    cachedIcon(info, serial, dir, used) { composeIcon(info, base, ring) }.asImageBitmap()
+                    cachedIcon(info, serial, dir, used) { composeIcon(info.getIcon(0), base, ring) }.asImageBitmap()
                 }
                 AppEntry(
                     key = info.componentName.flattenToString() + "#" + serial,
@@ -75,10 +80,61 @@ class AppRepository(private val ctx: Context) {
                 }
             }
         }
-        val result = jobs.awaitAll().sortedBy { it.label.lowercase() }
+        val apps = jobs.awaitAll()
+        val result = (apps + pinned(apps, base, ring)).sortedBy { it.label.lowercase() }
         // 消えたアプリや古い版のアイコンを片づける
         dir.listFiles()?.forEach { if (it.name !in used) it.delete() }
         result
+    }
+
+    private val pinFlag = LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED
+
+    private fun pinnedOf(pkg: String?, user: UserHandle): List<android.content.pm.ShortcutInfo> = try {
+        if (!launcherApps.hasShortcutHostPermission()) emptyList()
+        else launcherApps.getShortcuts(LauncherApps.ShortcutQuery().apply { if (pkg != null) setPackage(pkg) }.setQueryFlags(pinFlag), user) ?: emptyList()
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private fun pinned(apps: List<AppEntry>, base: Bitmap, ring: Bitmap): List<AppEntry> =
+        userManager.userProfiles.flatMap { user ->
+            pinnedOf(null, user).mapNotNull { s ->
+                val owner = apps.firstOrNull { it.packageName == s.`package` && it.user == user } ?: return@mapNotNull null
+                val d = runCatching { launcherApps.getShortcutIconDrawable(s, ctx.resources.displayMetrics.densityDpi) }.getOrNull()
+                AppEntry(
+                    key = shortcutKey(ctx, s),
+                    label = (s.shortLabel ?: s.longLabel ?: owner.label).toString(),
+                    packageName = s.`package`,
+                    component = owner.component,
+                    user = user,
+                    icon = if (d != null) composeIcon(d, base, ring).asImageBitmap() else owner.icon,
+                    custom = false,
+                    category = owner.category,
+                    shortcut = s,
+                )
+            }
+        }
+
+    // pinShortcuts は「そのアプリの固定一覧」を丸ごと置き換えるので、今ある分も一緒に渡す
+    fun pin(s: android.content.pm.ShortcutInfo): String? = try {
+        val ids = pinnedOf(s.`package`, s.userHandle).map { it.id }
+        launcherApps.pinShortcuts(s.`package`, (ids + s.id).distinct(), s.userHandle)
+        shortcutKey(ctx, s)
+    } catch (_: Exception) {
+        null
+    }
+
+    fun unpin(app: AppEntry) {
+        val s = app.shortcut ?: return
+        try {
+            launcherApps.pinShortcuts(s.`package`, pinnedOf(s.`package`, s.userHandle).map { it.id } - s.id, s.userHandle)
+        } catch (_: Exception) {
+        }
+    }
+
+    companion object {
+        fun shortcutKey(ctx: Context, s: android.content.pm.ShortcutInfo): String =
+            "sc:" + s.`package` + "/" + s.id + "#" + ctx.getSystemService(UserManager::class.java).getSerialNumberForUser(s.userHandle)
     }
 
     // 枠付きアイコンは作るのに時間がかかるので保存しておく。
@@ -107,7 +163,8 @@ class AppRepository(private val ctx: Context) {
             val opts = if (view != null && from != null) {
                 android.app.ActivityOptions.makeScaleUpAnimation(view, from.left, from.top, from.width(), from.height()).toBundle()
             } else null
-            launcherApps.startMainActivity(app.component, app.user, from, opts)
+            if (app.shortcut != null) launcherApps.startShortcut(app.shortcut, from, opts)
+            else launcherApps.startMainActivity(app.component, app.user, from, opts)
             Usage.record(app.key)
             Progress.shot()
         } catch (_: Exception) {
@@ -116,7 +173,7 @@ class AppRepository(private val ctx: Context) {
 
     fun shortcuts(app: AppEntry): List<android.content.pm.ShortcutInfo> {
         return try {
-            if (!launcherApps.hasShortcutHostPermission()) return emptyList()
+            if (app.shortcut != null || !launcherApps.hasShortcutHostPermission()) return emptyList()
             val q = LauncherApps.ShortcutQuery()
                 .setPackage(app.packageName)
                 .setQueryFlags(
@@ -188,7 +245,7 @@ class AppRepository(private val ctx: Context) {
         return Bitmap.createScaledBitmap(b, iconSize, iconSize, true)
     }
 
-    private fun composeIcon(info: LauncherActivityInfo, base: Bitmap, ring: Bitmap): Bitmap {
+    private fun composeIcon(drawable: android.graphics.drawable.Drawable, base: Bitmap, ring: Bitmap): Bitmap {
         val size = iconSize
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
@@ -196,7 +253,6 @@ class AppRepository(private val ctx: Context) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         c.drawBitmap(base, null, full, paint)
         val inner = (size * 0.6f).toInt()
-        val drawable = info.getIcon(0)
         val src = drawable.toBitmap(inner, inner, Bitmap.Config.ARGB_8888)
         val off = (size - inner) / 2f
         val clip = Path().apply { addCircle(size / 2f, size / 2f, inner / 2f, Path.Direction.CW) }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -41,6 +42,7 @@ fun AppSheet(
     app: AppEntry,
     sound: GunSound,
     shortcuts: List<Pair<String, () -> Unit>>,
+    onPin: (Int) -> Unit,
     placed: Boolean,
     onSwap: () -> Unit,
     onClear: () -> Unit,
@@ -77,8 +79,11 @@ fun AppSheet(
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp),
                 )
             }
-            shortcuts.forEach { (label, run) ->
-                SheetRow(label, BrassLight) { sound.play(GunSe.SHOT, view); onClose(); run() }
+            shortcuts.forEachIndexed { i, (label, run) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SheetRow(label, BrassLight, Modifier.weight(1f)) { sound.play(GunSe.SHOT, view); onClose(); run() }
+                    SheetButton("装填", Modifier.width(72.dp)) { sound.play(GunSe.LOAD, view); onClose(); onPin(i) }
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (placed) SheetButton("入れ替え", Modifier.weight(1f)) { sound.play(GunSe.LOAD, view); onClose(); onSwap() }
@@ -90,11 +95,10 @@ fun AppSheet(
 }
 
 @Composable
-private fun SheetRow(label: String, color: Color, onClick: () -> Unit) {
+private fun SheetRow(label: String, color: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Text(
         label, color = color, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(PanelBg)
             .border(1.dp, Line, RoundedCornerShape(14.dp))

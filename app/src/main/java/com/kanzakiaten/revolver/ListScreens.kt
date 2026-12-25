@@ -109,9 +109,11 @@ private fun SearchField(q: String, onGo: () -> Unit = {}, onQ: (String) -> Unit)
 
 private const val SEC_OFTEN = -3
 private const val SEC_NEW = -2
+private const val SEC_PIN = -4
 private fun sectionName(g: Int) = when (g) {
     SEC_OFTEN -> "よく使う"
     SEC_NEW -> "新しく入れた"
+    SEC_PIN -> "ショートカット"
     else -> Genres.NAMES[g]
 }
 
@@ -133,6 +135,8 @@ fun AllAppsScreen(
     scores: Map<String, Float> = emptyMap(),
     groups: List<Group> = emptyList(),
     onPut: (AppEntry, Int) -> Unit = { _, _ -> },
+    onHide: (AppEntry) -> Unit = {},
+    onUnpin: (AppEntry) -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
     var putFor by remember { mutableStateOf<String?>(null) }
@@ -160,7 +164,9 @@ fun AllAppsScreen(
                 val since = System.currentTimeMillis() - 3L * 24 * 60 * 60 * 1000
                 val fresh = apps.filter { it.installedAt > since }.sortedByDescending { it.installedAt }.take(8)
                 if (fresh.isNotEmpty()) add(SEC_NEW to fresh)
-                filtered.groupBy { Genres.of(it) }.toSortedMap().forEach { (g, l) -> add(g to l) }
+                val pins = apps.filter { it.shortcut != null }
+                if (pins.isNotEmpty()) add(SEC_PIN to pins)
+                filtered.filter { it.shortcut == null }.groupBy { Genres.of(it) }.toSortedMap().forEach { (g, l) -> add(g to l) }
             }
         }
         val headerIndex = remember(sections) {
@@ -229,7 +235,7 @@ fun AllAppsScreen(
                 ) {
                     Box {
                         Image(bitmap = a.icon, contentDescription = a.label, modifier = Modifier.size(60.dp))
-                        val count = badges[a.packageName] ?: 0
+                        val count = badges.of(a)
                         if (count > 0) {
                             Box(
                                 Modifier
@@ -279,10 +285,19 @@ fun AllAppsScreen(
                         text = { Text("アプリ情報", color = Ivory) },
                         onClick = { menuFor = null; onInfo(a) },
                     )
-                    DropdownMenuItem(
-                        text = { Text("アンインストール", color = Color(0xFFE07A6A)) },
-                        onClick = { menuFor = null; onUninstall(a) },
-                    )
+                    if (a.shortcut != null) DropdownMenuItem(
+                        text = { Text("ショートカットを外す", color = Color(0xFFE07A6A)) },
+                        onClick = { menuFor = null; sound.play(GunSe.EJECT, view); onUnpin(a) },
+                    ) else {
+                        DropdownMenuItem(
+                            text = { Text("一覧から隠す", color = Ivory) },
+                            onClick = { menuFor = null; sound.play(GunSe.SWAP, view); onHide(a) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("アンインストール", color = Color(0xFFE07A6A)) },
+                            onClick = { menuFor = null; onUninstall(a) },
+                        )
+                    }
                 }
                 DropdownMenu(
                     expanded = putFor == cell,
@@ -346,11 +361,69 @@ fun AllAppsScreen(
                 }
             }
         }
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        if (q.isNotBlank()) {
+            // 式なら答え、アプリ以外はWebとPlayストアへ
+            val answer = remember(q) { Calc.eval(q) }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (answer != null) SearchAction("= $answer", true, Modifier.weight(1.4f)) {
+                    sound.play(GunSe.LOAD, view)
+                    ctx.getSystemService(android.content.ClipboardManager::class.java)
+                        ?.setPrimaryClip(android.content.ClipData.newPlainText("計算", answer.replace(",", "")))
+                    if (android.os.Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(ctx, "コピーしました", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                SearchAction("Webで検索", false, Modifier.weight(1f)) { sound.play(GunSe.SHOT, view); SystemActions.webSearch(ctx, q) }
+                SearchAction("Playストア", false, Modifier.weight(1f)) { sound.play(GunSe.SHOT, view); SystemActions.storeSearch(ctx, q) }
+            }
+        }
         Spacer(Modifier.height(8.dp))
         SearchField(q, onGo = {
-            filtered.firstOrNull()?.let { sound.play(GunSe.SHOT, view); onLaunch(it) }
+            if (q.isNotBlank()) {
+                sound.play(GunSe.SHOT, view)
+                filtered.firstOrNull()?.let { onLaunch(it) } ?: SystemActions.webSearch(ctx, q)
+            }
         }) { q = it }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun SearchAction(label: String, strong: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.clip(RoundedCornerShape(12.dp)).background(if (strong) Brass else PanelBg)
+            .border(1.dp, if (strong) Brass else Line, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 13.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label, color = if (strong) Color(0xFF14110B) else Ivory, fontSize = if (strong) 16.sp else 13.sp,
+            fontFamily = if (strong) DisplayFont else BodyFont, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+// 隠したアプリ。タップで一覧に戻す
+@Composable
+fun HiddenScreen(apps: List<AppEntry>, sound: GunSound, onShow: (AppEntry) -> Unit, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val view = LocalView.current
+    Column(Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 16.dp)) {
+        TopBar("設定", onBack, null) {}
+        Text("隠したアプリ", color = Ivory, fontSize = 28.sp, fontFamily = DisplayFont, modifier = Modifier.padding(bottom = 12.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (apps.isEmpty()) item { Text("なし", color = Muted, fontSize = 15.sp) }
+            items(apps, key = { it.key }) { a ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PanelBg).border(1.dp, Line, RoundedCornerShape(14.dp))
+                        .clickable { sound.play(GunSe.LOAD, view); onShow(a) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(bitmap = a.icon, contentDescription = null, modifier = Modifier.size(40.dp))
+                    Text(a.label, color = Ivory, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+                    Text("一覧に戻す", color = Brass, fontSize = 12.sp, fontFamily = DisplayFont)
+                }
+            }
+        }
     }
 }
 
@@ -422,7 +495,7 @@ fun LoadoutScreen(
                 )
             }
         } else {
-            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     "名前変更", color = Brass, fontSize = 12.sp,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp))
@@ -430,11 +503,26 @@ fun LoadoutScreen(
                         .padding(vertical = 4.dp, horizontal = 2.dp)
                 )
                 Text(
-                    "ジャンルで自動振り分け", color = Brass, fontSize = 12.sp,
+                    "自動振り分け", color = Brass, fontSize = 12.sp,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp))
                         .clickable { sound.play(GunSe.SWAP, view); remember1(); onAutoSort() }
                         .padding(vertical = 4.dp, horizontal = 2.dp)
                 )
+                // シリンダーの並び順
+                for ((label, d) in listOf("前へ" to -1, "後ろへ" to 1)) {
+                    val to = group + d
+                    if (to in groups.indices) Text(
+                        label, color = Brass, fontSize = 12.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                sound.play(GunSe.TICK, view)
+                                remember1()
+                                onRestore(groups.toMutableList().also { val t = it[to]; it[to] = it[group]; it[group] = t })
+                                group = to
+                            }
+                            .padding(vertical = 4.dp, horizontal = 2.dp)
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 if (history.isNotEmpty()) {
                     Text(

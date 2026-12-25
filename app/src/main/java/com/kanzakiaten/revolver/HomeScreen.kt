@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -176,6 +177,10 @@ fun HomeScreen(
     onOften: (AppEntry) -> Unit = {},
     onOftenLong: (AppEntry) -> Unit = {},
     rewards: Boolean = true,
+    nextUp: NextUp = NextUp(),
+    onCycle: (Int) -> Unit = {},
+    mediaIcon: (String) -> ImageBitmap? = { null },
+    onOpenMedia: (String) -> Unit = {},
     gold: Int = -1,
     onGold: () -> Unit = {},
     onBigSpin: () -> Unit = {},
@@ -268,6 +273,7 @@ fun HomeScreen(
     val doubleTapEmpty = rememberUpdatedState(onDoubleTapEmpty)
     val swipeRight = rememberUpdatedState(onSwipeRight)
     val backLevel = rememberUpdatedState(onBackLevel)
+    val cycle = rememberUpdatedState(onCycle)
     val swipeLeft = rememberUpdatedState(onSwipeLeft)
     val badgePaint = remember {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -837,7 +843,9 @@ fun HomeScreen(
                 }
             }
 
-            // 装填中パネル
+            PlayerBar(sound, mediaIcon, onOpenMedia, Modifier.offset(x = 20.dp, y = panelTop - 64.dp))
+
+            // 装填中パネル（アプリ選びのとき、左右になぞると隣のシリンダーへ）
             Column(
                 Modifier
                     .offset(x = 20.dp, y = panelTop)
@@ -845,12 +853,25 @@ fun HomeScreen(
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color(0xC80A0C0F))
                     .border(1.dp, Line, RoundedCornerShape(14.dp))
+                    .then(
+                        if (level != 1) Modifier else Modifier.pointerInput(Unit) {
+                            var dx = 0f
+                            androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                                onDragStart = { dx = 0f },
+                                onDragEnd = { if (abs(dx) > 48.dp.toPx()) cycle.value(if (dx < 0f) 1 else -1) },
+                            ) { c, d -> c.consume(); dx += d }
+                        }
+                    )
                     .padding(horizontal = 12.dp, vertical = 12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (level == 1) Chevron("‹") { onCycle(-1) }
                     Text(title, color = Brass, fontSize = 12.sp, fontFamily = DisplayFont, letterSpacing = 1.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                        textAlign = if (level == 1) androidx.compose.ui.text.style.TextAlign.Center else null)
                     if (level == 1) {
+                        Chevron("›") { onCycle(1) }
+                        Spacer(Modifier.width(4.dp))
                         Text(
                             "戻る", color = Ivory, fontSize = 11.sp,
                             modifier = Modifier
@@ -898,6 +919,10 @@ fun HomeScreen(
                 .padding(start = 20.dp, top = 28.dp)
         ) {
             Clock(onClock, onDate)
+            Row(Modifier.padding(top = 8.dp).widthIn(max = 330.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                nextUp.alarm?.let { InfoChip("アラーム $it", onClock) }
+                nextUp.event?.let { InfoChip(it, onDate) }
+            }
         }
 
         // ホームに置いたウィジェット
@@ -942,6 +967,26 @@ fun HomeScreen(
     }
 }
 
+@Composable
+private fun Chevron(mark: String, onClick: () -> Unit) {
+    Box(Modifier.size(28.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(mark, color = BrassLight, fontSize = 20.sp)
+    }
+}
+
+@Composable
+private fun InfoChip(text: String, onClick: () -> Unit) {
+    Text(
+        text, color = Ivory, fontSize = 12.sp, fontFamily = DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xC80A0C0F))
+            .border(1.dp, Line, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+    )
+}
+
 // よく使うアプリ（シリンダーを回さずにすぐ起動）
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -963,7 +1008,7 @@ private fun OftenRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Image(bitmap = a.icon, contentDescription = a.label, modifier = Modifier.size(44.dp))
-                if ((badges[a.packageName] ?: 0) > 0) {
+                if (badges.of(a) > 0) {
                     Box(
                         Modifier.align(Alignment.TopEnd).padding(3.dp).size(11.dp).clip(CircleShape)
                             .background(BrassLight).border(1.dp, Color(0xFF6B4A1C), CircleShape)

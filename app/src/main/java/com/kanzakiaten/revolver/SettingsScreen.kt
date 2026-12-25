@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreReview: () -> Unit = {}, onWidgets: () -> Unit = {}) {
+fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreReview: () -> Unit = {}, onWidgets: () -> Unit = {}, onHidden: () -> Unit = {}, onRestored: () -> Unit = {}) {
     BackHandler(onBack = onBack)
     val ctx = LocalContext.current
     val view = LocalView.current
@@ -68,6 +68,29 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
     var gun by remember { mutableStateOf(prefs.gunOn) }
     val scope = rememberCoroutineScope()
     fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+    var showEvent by remember { mutableStateOf(prefs.showEvent && NextUpLoader.canReadCalendar(ctx)) }
+    val askCalendar = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { ok -> showEvent = ok; prefs.showEvent = ok }
+    val saveTo = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            val ok = Backup.write(ctx, uri)
+            sound.play(if (ok) GunSe.LOAD else GunSe.DRY, view)
+            toast(if (ok) "書き出しました" else "書き出せませんでした")
+        }
+    }
+    val openFrom = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val ok = Backup.read(ctx, uri)
+            sound.play(if (ok) GunSe.SWAP else GunSe.DRY, view)
+            toast(if (ok) "元に戻しました" else "このファイルは読み込めませんでした")
+            if (ok) onRestored()
+        }
+    }
     var customCount by remember { mutableStateOf(sound.customCount()) }
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
@@ -125,6 +148,13 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
         }
         ActionRow("ウィジェットを配置・移動") { sound.play(GunSe.COCK, view); onWidgets() }
 
+        ActionRow("隠したアプリ") { sound.play(GunSe.TAP, view); onHidden() }
+        ToggleRow("次の予定を表示", "", showEvent) {
+            sound.play(GunSe.TAP, view)
+            if (it && !NextUpLoader.canReadCalendar(ctx)) askCalendar.launch(android.Manifest.permission.READ_CALENDAR)
+            else { showEvent = it; prefs.showEvent = it }
+        }
+
         Section("音と振動")
         ToggleRow("効果音", "", soundOn) {
             soundOn = it; prefs.soundOn = it; sound.soundOn = it
@@ -179,6 +209,12 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
                 )
             }
         }
+
+        Section("バックアップ")
+        ActionRow("配置と設定を書き出す") {
+            saveTo.launch("revolver-backup-" + java.time.LocalDate.now() + ".json")
+        }
+        ActionRow("書き出したファイルから戻す") { openFrom.launch(arrayOf("application/json", "application/octet-stream", "text/*")) }
 
         Section("その他")
         ActionRow("標準のホームアプリ", homeOn) { SystemActions.openHomeSettings(ctx) }

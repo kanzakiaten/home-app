@@ -23,7 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
 
-enum class Screen { Home, All, Loadout, Settings, News, Play, PartAssign, GenreReview, GenreFix, WidgetPick, Widgets, Locker }
+enum class Screen { Home, All, Loadout, Settings, News, Play, PartAssign, GenreReview, GenreFix, WidgetPick, Widgets, Locker, HiddenApps }
 
 // 左右のページは横からすべり込ませる。前の画面は残さず、すぐ消す
 private fun pageX(s: Screen): Int? = when (s) {
@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
     private var callback: LauncherApps.Callback? = null
     private val screen = mutableStateOf(Screen.Home)
     private val reloadTick = mutableIntStateOf(0)
+    private val resumeTick = mutableIntStateOf(0)
 
     // 0 = シリンダー選択(グループ), 1 = グループの中のアプリ
     private val level = mutableIntStateOf(0)
@@ -151,15 +152,19 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         WidgetHub.startListening()
+        NowPlaying.start(this)
     }
 
     override fun onResume() {
         super.onResume()
+        Usage.refresh()
+        resumeTick.intValue++
         Progress.flush()
     }
 
     override fun onStop() {
         WidgetHub.stopListening()
+        NowPlaying.stop()
         super.onStop()
     }
 
@@ -201,6 +206,7 @@ class MainActivity : ComponentActivity() {
         val partStore = PartStore(this)
         Genres.load(this)
         Usage.init(this)
+        Hidden.init(this)
         Progress.init(this)
         Progress.enabled = prefs.rewards
         WidgetStore.init(this)
@@ -214,7 +220,8 @@ class MainActivity : ComponentActivity() {
                     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
                     var groups by remember { mutableStateOf(List(GROUPS) { g -> Group(Loadout.DEFAULT_NAMES[g], List(CHAMBERS) { null }) }) }
                     val tick = reloadTick.intValue
-                    LaunchedEffect(tick) {
+                    val pinTick by Pins.tick.collectAsState()
+                    LaunchedEffect(tick, pinTick) {
                         val list = repo.load()
                         apps = list
                         val saved = loadout.loadGroups()
@@ -275,9 +282,33 @@ class MainActivity : ComponentActivity() {
                     val og = openGroup.intValue
 
                     val scores by Usage.scores.collectAsState()
+                    val nowScores by Usage.nowScores.collectAsState()
+                    val hidden by Hidden.keys.collectAsState()
+                    val visible = remember(apps, hidden) { apps.filter { it.key !in hidden } }
+                    // 固定したショートカットを、選んだシリンダーの空き薬室へ入れる
+                    val pins by Pins.pending.collectAsState()
+                    LaunchedEffect(pins, byKey) {
+                        val ready = pins.filter { it.first in byKey }
+                        if (ready.isNotEmpty()) {
+                            Pins.pending.value = pins - ready.toSet()
+                            for ((key, g) in ready) {
+                                val slots = groups[g].slots
+                                val at = slots.indexOfFirst { it == null }
+                                if (key !in slots && at >= 0) updateGroup(g, slots.toMutableList().also { it[at] = key })
+                            }
+                        }
+                    }
+                    var nextUp by remember { mutableStateOf(NextUp()) }
+                    val rt = resumeTick.intValue
+                    LaunchedEffect(rt, screen.value == Screen.Home) {
+                        if (screen.value == Screen.Home) while (true) {
+                            nextUp = NextUpLoader.load(this@MainActivity, prefs.showEvent)
+                            kotlinx.coroutines.delay(60_000L)
+                        }
+                    }
                     // メインのシリンダーを開かなくても使えるように、よく使う4つをホームに出す
-                    val often = remember(scores, byKey) {
-                        scores.entries.filter { it.value > 0.2f }.sortedByDescending { it.value }
+                    val often = remember(nowScores, byKey, hidden) {
+                        nowScores.entries.filter { it.key !in hidden }.filter { it.value > 0.2f }.sortedByDescending { it.value }
                             .mapNotNull { byKey[it.key] }.take(4)
                     }
                     // 金弾を隠す。拾ったら次の場所へ
@@ -293,12 +324,12 @@ class MainActivity : ComponentActivity() {
                             }
                             val items: List<ChamberItem?> = if (lvl == 0) {
                                 groups.mapIndexed { g, grp ->
-                                    val badge = grp.slots.sumOf { k -> k?.let { byKey[it] }?.let { badges[it.packageName] ?: 0 } ?: 0 }
+                                    val badge = grp.slots.sumOf { k -> k?.let { byKey[it] }?.let { badges.of(it) } ?: 0 }
                                     ChamberItem(grp.name, groupIcons[g], badge)
                                 }
                             } else {
                                 groups[og].slots.map { k ->
-                                    k?.let { byKey[it] }?.let { a -> ChamberItem(a.label, a.icon, badges[a.packageName] ?: 0) }
+                                    k?.let { byKey[it] }?.let { a -> ChamberItem(a.label, a.icon, badges.of(a)) }
                                 }
                             }
                             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
@@ -352,7 +383,7 @@ class MainActivity : ComponentActivity() {
                                 onSwipeRight = { screen.value = Screen.News },
                                 onSwipeLeft = { widgetEdit.value = false; screen.value = Screen.Widgets },
                                 level = lvl,
-                                title = if (lvl == 0) "シリンダー選択" else "No.${og + 1}  ${groups[og].name}",
+                                title = if (lvl == 0) "シリンダー選択" else "${og + 1} ${groups[og].name}",
                                 hint = if (lvl == 0) "タップで開く ・ 長押しで編集" else "タップで起動 ・ 戻るでシリンダー選択",
                                 initialSel = { if (level.intValue == 0) groupSel.intValue else appSel[openGroup.intValue] },
                                 spinToken = spinToken.intValue,
@@ -361,6 +392,20 @@ class MainActivity : ComponentActivity() {
                                 onBackLevel = { setLevel(0) },
                                 oneTap = prefs.oneTap,
                                 rewards = prefs.rewards,
+                                nextUp = nextUp,
+                                onCycle = { d ->
+                                    // 空のシリンダーは飛ばして隣へ
+                                    val to = (1 until GROUPS).map { ((openGroup.intValue + d * it) % GROUPS + GROUPS) % GROUPS }
+                                        .firstOrNull { g -> groups[g].slots.any { it != null } }
+                                    if (to != null) {
+                                        openGroup.intValue = to
+                                        groupSel.intValue = to
+                                        Progress.opened(to)
+                                        spinToken.intValue++
+                                    }
+                                },
+                                mediaIcon = { p -> apps.firstOrNull { it.packageName == p && it.shortcut == null }?.icon },
+                                onOpenMedia = { p -> apps.firstOrNull { it.packageName == p && it.shortcut == null }?.let { repo.launch(it) } },
                                 gold = when {
                                     !prefs.rewards || stats.goldKey.isEmpty() || stats.goldToday >= Progress.GOLD_PER_DAY -> -1
                                     lvl == 0 -> stats.goldGroup
@@ -393,6 +438,16 @@ class MainActivity : ComponentActivity() {
                                     sound = sound,
                                     shortcuts = remember(t) {
                                         repo.shortcuts(t.app).map { s -> (s.shortLabel?.toString() ?: "") to { repo.startShortcut(s) } }
+                                    },
+                                    onPin = { i ->
+                                        // 今のシリンダーに空きがなければ、空いている別のシリンダーへ
+                                        val first = if (t.group >= 0) t.group else openGroup.intValue
+                                        val g = (listOf(first) + groups.indices).firstOrNull { x -> groups[x].slots.any { it == null } } ?: -1
+                                        val key = repo.shortcuts(t.app).getOrNull(i)?.let { repo.pin(it) }
+                                        if (key != null) {
+                                            Pins.added(key, g)
+                                            Toast.makeText(this@MainActivity, if (g >= 0) "「${groups[g].name}」に装填しました" else "アプリ一覧に入れました", Toast.LENGTH_SHORT).show()
+                                        } else Toast.makeText(this@MainActivity, "装填できませんでした", Toast.LENGTH_SHORT).show()
                                     },
                                     placed = t.slot >= 0,
                                     onSwap = {
@@ -431,7 +486,7 @@ class MainActivity : ComponentActivity() {
                             onBack = { screen.value = pageScreen(widgetTarget) },
                         )
                         Screen.All -> AllAppsScreen(
-                            apps = apps,
+                            apps = visible,
                             sound = sound,
                             onLaunch = { repo.launch(it) },
                             onBack = goHome,
@@ -451,6 +506,8 @@ class MainActivity : ComponentActivity() {
                                 val at = groups[g].slots.indexOfFirst { it == null }
                                 if (at >= 0) updateGroup(g, groups[g].slots.toMutableList().also { it[at] = a.key })
                             },
+                            onHide = { Hidden.set(this@MainActivity, it.key, true) },
+                            onUnpin = { repo.unpin(it); Pins.tick.value++ },
                             onInfo = { repo.showInfo(it) },
                             onUninstall = { SystemActions.uninstall(this@MainActivity, it.packageName) },
                             badges = badges,
@@ -464,7 +521,7 @@ class MainActivity : ComponentActivity() {
                             onChange = updateGroup,
                             onRename = renameGroup,
                             onAutoSort = {
-                                groups = Loadout.defaults(apps, groups[0].slots).mapIndexed { i, g -> g.copy(name = groups[i].name) }
+                                groups = Loadout.resort(apps, groups)
                                 loadout.saveGroups(groups)
                             },
                             onRestore = { groups = it; loadout.saveGroups(it) },
@@ -476,17 +533,24 @@ class MainActivity : ComponentActivity() {
                         Screen.Settings -> SettingsScreen(
                             prefs = prefs, sound = sound, onBack = goHome,
                             onGenreReview = { screen.value = Screen.GenreReview },
+                            onHidden = { screen.value = Screen.HiddenApps },
+                            onRestored = { recreate() },
                             onWidgets = { widgetEdit.value = true; screen.value = Screen.Widgets },
                         )
+                        Screen.HiddenApps -> HiddenScreen(
+                            apps = apps.filter { it.key in hidden }, sound = sound,
+                            onShow = { Hidden.set(this@MainActivity, it.key, false) },
+                            onBack = { screen.value = Screen.Settings },
+                        )
                         Screen.GenreReview -> GenreReviewScreen(
-                            apps = apps, sound = sound,
+                            apps = visible.filter { it.shortcut == null }, sound = sound,
                             onFix = { screen.value = Screen.GenreFix },
                             onBack = { screen.value = Screen.Settings },
                         )
                         Screen.GenreFix -> GenreFixScreen(
-                            apps = apps, sound = sound,
+                            apps = visible.filter { it.shortcut == null }, sound = sound,
                             onApplyToCylinders = {
-                                groups = Loadout.defaults(apps, groups[0].slots).mapIndexed { i, g -> g.copy(name = groups[i].name) }
+                                groups = Loadout.resort(apps, groups)
                                 loadout.saveGroups(groups)
                                 Toast.makeText(this@MainActivity, "シリンダーを振り分け直しました", Toast.LENGTH_SHORT).show()
                             },

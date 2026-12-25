@@ -95,7 +95,22 @@ class Loadout(ctx: Context) {
             return slots
         }
 
-        fun defaults(apps: List<AppEntry>, main: List<String?>?): List<Group> {
+        // 並び替えや名前変更をした後でも、名前と中身がずれないように振り分け直す
+        fun resort(apps: List<AppEntry>, current: List<Group>): List<Group> {
+            val mainAt = current.indexOfFirst { it.name == DEFAULT_NAMES[0] }.let { if (it < 0) 0 else it }
+            val fresh = defaults(apps, current[mainAt].slots)
+            val place = arrayOfNulls<Int>(GROUPS) // 今の位置 → 新しい中身の番号
+            place[mainAt] = 0
+            for (g in 1 until GROUPS) {
+                val at = current.indices.firstOrNull { place[it] == null && current[it].name == DEFAULT_NAMES[g] }
+                if (at != null) place[at] = g
+            }
+            val rest = (0 until GROUPS).filter { it !in place }.toMutableList()
+            return current.mapIndexed { i, g -> Group(g.name, fresh[place[i] ?: rest.removeAt(0)].slots) }
+        }
+
+        fun defaults(all: List<AppEntry>, main: List<String?>?): List<Group> {
+            val apps = all.filter { it.shortcut == null && it.key !in Hidden.keys.value }
             val first = main ?: mainDefaults(apps)
             val used = HashSet<String>(first.filterNotNull())
             val groups = MutableList(GROUPS) { g -> Group(DEFAULT_NAMES[g], List(CHAMBERS) { null }) }
