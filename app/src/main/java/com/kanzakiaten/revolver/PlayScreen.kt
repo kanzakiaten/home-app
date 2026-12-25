@@ -86,8 +86,8 @@ private val LANES = listOf(
 fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val view = LocalView.current
-    val wall: ImageBitmap = ImageBitmap.imageResource(R.drawable.wallpaper)
-    val cyl: ImageBitmap = ImageBitmap.imageResource(R.drawable.cylinder)
+    val wall: ImageBitmap = art(R.drawable.wallpaper)
+    val cyl: ImageBitmap = art(R.drawable.cylinder)
 
     var time by remember { mutableFloatStateOf(0f) }
     var score by remember { mutableIntStateOf(0) }
@@ -95,7 +95,7 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
     // 薬室ごとの装填状態（上の位置で撃つ・込める）
     // 0 = 空, 1 = 実包
     val loaded = remember { mutableStateListOf(*Array(10) { 1 }) }
-    val liveImg: ImageBitmap = ImageBitmap.imageResource(R.drawable.cartridge_live)
+    val liveImg: ImageBitmap = art(R.drawable.cartridge_live)
     val casings = remember { mutableStateListOf<Casing>() }
     val cylRot = remember { androidx.compose.animation.core.Animatable(0f) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()

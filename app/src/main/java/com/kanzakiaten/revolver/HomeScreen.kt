@@ -157,7 +157,7 @@ fun HomeScreen(
     level: Int = 1,
     title: String = "",
     hint: String = "",
-    initialSel: Int = 0,
+    initialSel: () -> Int = { 0 },
     spinToken: Int = 0,
     consumedToken: Int = 0,
     onSpinConsumed: (Int) -> Unit = {},
@@ -179,10 +179,10 @@ fun HomeScreen(
     var flashPart by remember { mutableStateOf<Part?>(null) }
     val view = LocalView.current
     val scope = rememberCoroutineScope()
-    val rot = remember { Animatable(rotFor(initialSel)) }
+    val rot = remember { Animatable(rotFor(initialSel())) }
     val chamberPosHolder = remember { arrayOfNulls<(Int) -> Offset>(1) }
-    val cyl: ImageBitmap = ImageBitmap.imageResource(R.drawable.cylinder)
-    val numbers: List<ImageBitmap> = NUMS.map { ImageBitmap.imageResource(it) }
+    val cyl: ImageBitmap = art(R.drawable.cylinder)
+    val numbers: List<ImageBitmap> = NUMS.map { art(it) }
     val itemsState = rememberUpdatedState(items)
     val levelState = rememberUpdatedState(level)
     val oneTapState = rememberUpdatedState(oneTap)
@@ -193,7 +193,8 @@ fun HomeScreen(
     var burstAt by remember { mutableStateOf<Offset?>(null) }
     var burstIcon by remember { mutableStateOf<ImageBitmap?>(null) }
 
-    val sel = selIndex(rot.value)
+    // 回転中に毎コマ画面全体を作り直さないよう、選択が変わったときだけ反応させる
+    val sel by remember { androidx.compose.runtime.derivedStateOf { selIndex(rot.value) } }
     val selItem = items.getOrNull(sel)
     // 振って遊ぶ: 空のシリンダー(アイコンが抜けた状態)と装填
     val shown = remember { mutableStateListOf(*Array(CHAMBERS) { true }) }
@@ -229,6 +230,7 @@ fun HomeScreen(
     val openSettings = rememberUpdatedState(onOpenSettings)
     val doubleTapEmpty = rememberUpdatedState(onDoubleTapEmpty)
     val swipeRight = rememberUpdatedState(onSwipeRight)
+    val backLevel = rememberUpdatedState(onBackLevel)
     val swipeLeft = rememberUpdatedState(onSwipeLeft)
     val badgePaint = remember {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -249,9 +251,9 @@ fun HomeScreen(
             for (i in 0 until CHAMBERS) shown[i] = true
             cylOpen = false
             swing.snapTo(0f)
-            val target = rotFor(initialSel)
-            rot.snapTo(target + 252f)
-            rot.animateTo(target, tween(650, easing = FastOutSlowInEasing))
+            val target = rotFor(initialSel())
+            rot.snapTo(target + 216f)
+            rot.animateTo(target, tween(480, easing = FastOutSlowInEasing))
         }
     }
 
@@ -298,7 +300,6 @@ fun HomeScreen(
     openCylinderRef[0] = ::openCylinder
     closeCylinderRef[0] = ::closeCylinder
     var kForFx by remember { mutableFloatStateOf(1f) }
-    val rotForFx = rememberUpdatedState(rot.value)
     // 構えて撃つ: 銃口を跳ね上げる動き(ジャイロ)で撃つ。シリンダーが閉じていて弾があるときだけ
     val gunFlash = remember { Animatable(0f) }
     val recoil = remember { Animatable(0f) }
@@ -413,7 +414,7 @@ fun HomeScreen(
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         Image(
-            painter = painterResource(R.drawable.wallpaper),
+            bitmap = art(R.drawable.wallpaper),
             contentDescription = null,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
@@ -472,7 +473,7 @@ fun HomeScreen(
                                     burstIcon = item.icon
                                     scope.launch {
                                         burst.snapTo(0f)
-                                        burst.animateTo(1f, tween(220, easing = FastOutLinearInEasing))
+                                        burst.animateTo(1f, tween(160, easing = FastOutLinearInEasing))
                                         fireState.value(hit, rect)
                                         delay(700)
                                         burstAt = null
@@ -522,6 +523,8 @@ fun HomeScreen(
                             }
                             if (v.getDistance() <= outerR) {
                                 val hit = hitAt(pos)
+                                // 中心の軸をタップ = シリンダー選択に戻る
+                                if (hit < 0 && v.getDistance() < 235f * k && levelState.value == 1) backLevel.value()
                                 if (hit >= 0 && SystemClock.uptimeMillis() > tapGuard[0]) {
                                     val cur = selIndex(rot.value)
                                     if (hit == cur) {
@@ -918,7 +921,7 @@ private fun MetalButton(icon: Int, caption: Int, desc: String, onLongClick: (() 
             .padding(2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Image(painterResource(icon), desc, Modifier.size(56.dp))
+        Image(art(icon), desc, Modifier.size(56.dp))
         FontImage(caption, 15)
     }
 }
@@ -940,9 +943,9 @@ private fun RoundButton(label: String, onClick: () -> Unit) {
 
 @Composable
 fun FontImage(res: Int, heightDp: Int) {
-    val painter = painterResource(res)
-    val ratio = painter.intrinsicSize.width / painter.intrinsicSize.height
-    Image(painter, null, Modifier.height(heightDp.dp).aspectRatio(ratio))
+    val img = art(res)
+    val ratio = img.width.toFloat() / img.height
+    Image(img, null, Modifier.height(heightDp.dp).aspectRatio(ratio))
 }
 
 @Composable

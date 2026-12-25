@@ -62,6 +62,7 @@ private fun PageSlide(s: Screen, content: @androidx.compose.runtime.Composable (
 
 class MainActivity : ComponentActivity() {
     private lateinit var sound: GunSound
+    private lateinit var prefs: Prefs
     private lateinit var repo: AppRepository
     private var callback: LauncherApps.Callback? = null
     private val screen = mutableStateOf(Screen.Home)
@@ -162,6 +163,17 @@ class MainActivity : ComponentActivity() {
         private const val REQ_CONFIG = 7102
     }
 
+    // ホームボタンで戻る場所。「メインから始める」がオンならメインのシリンダー、オフならシリンダー選択
+    private fun goStart() {
+        if (prefs.startMain) {
+            if (level.intValue == 1 && openGroup.intValue == 0) return
+            openGroup.intValue = 0
+            groupSel.intValue = 0
+            level.intValue = 1
+            spinToken.intValue = spinToken.intValue + 1
+        } else setLevel(0)
+    }
+
     private fun setLevel(l: Int) {
         if (level.intValue != l) {
             level.intValue = l
@@ -172,7 +184,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val prefs = Prefs(this)
+        prefs = Prefs(this)
+        if (prefs.startMain) level.intValue = 1
         sound = GunSound(this).apply {
             soundOn = prefs.soundOn
             hapticOn = prefs.hapticOn
@@ -327,7 +340,7 @@ class MainActivity : ComponentActivity() {
                                 level = lvl,
                                 title = if (lvl == 0) "シリンダー選択" else "No.${og + 1}  ${groups[og].name}",
                                 hint = if (lvl == 0) "タップで開く ・ 長押しで編集" else "タップで起動 ・ 戻るでシリンダー選択",
-                                initialSel = if (lvl == 0) groupSel.intValue else appSel[og],
+                                initialSel = { if (level.intValue == 0) groupSel.intValue else appSel[openGroup.intValue] },
                                 spinToken = spinToken.intValue,
                                 consumedToken = consumedToken.intValue,
                                 onSpinConsumed = { consumedToken.intValue = it },
@@ -427,9 +440,10 @@ class MainActivity : ComponentActivity() {
                             onChange = updateGroup,
                             onRename = renameGroup,
                             onAutoSort = {
-                                groups = Loadout.defaults(apps, groups[0].slots)
+                                groups = Loadout.defaults(apps, groups[0].slots).mapIndexed { i, g -> g.copy(name = groups[i].name) }
                                 loadout.saveGroups(groups)
                             },
+                            onRestore = { groups = it; loadout.saveGroups(it) },
                             sound = sound,
                             onBack = goHome,
                             initialGroup = loadoutGroup.intValue,
@@ -448,7 +462,7 @@ class MainActivity : ComponentActivity() {
                         Screen.GenreFix -> GenreFixScreen(
                             apps = apps, sound = sound,
                             onApplyToCylinders = {
-                                groups = Loadout.defaults(apps, groups[0].slots)
+                                groups = Loadout.defaults(apps, groups[0].slots).mapIndexed { i, g -> g.copy(name = groups[i].name) }
                                 loadout.saveGroups(groups)
                                 Toast.makeText(this@MainActivity, "シリンダーを振り分け直しました", Toast.LENGTH_SHORT).show()
                             },
@@ -496,7 +510,7 @@ class MainActivity : ComponentActivity() {
         sheet.value = null
         widgetEdit.value = false
         if (screen.value == Screen.Home) {
-            if (level.intValue == 1) setLevel(0)
+            goStart()
         } else {
             screen.value = Screen.Home
         }

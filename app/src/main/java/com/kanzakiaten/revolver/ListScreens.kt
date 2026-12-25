@@ -4,6 +4,10 @@ import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
@@ -132,6 +136,7 @@ fun AllAppsScreen(
 ) {
     BackHandler(onBack = onBack)
     var putFor by remember { mutableStateOf<String?>(null) }
+    val pullPx = with(androidx.compose.ui.platform.LocalDensity.current) { 96.dp.toPx() }
     var menuFor by remember { mutableStateOf<String?>(null) }
     var genreFor by remember { mutableStateOf<String?>(null) }
     var genreTick by remember { mutableIntStateOf(0) }
@@ -165,6 +170,31 @@ fun AllAppsScreen(
         val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         androidx.compose.runtime.LaunchedEffect(q) { gridState.scrollToItem(0) }
+        // 一番上でさらに下へ引くとホームに戻る
+        val blank = androidx.compose.runtime.rememberUpdatedState(q.isBlank())
+        val closeNow = androidx.compose.runtime.rememberUpdatedState(onBack)
+        val pull = remember {
+            object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                var acc = 0f
+                override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                    if (available.y < 0f) acc = 0f
+                    return androidx.compose.ui.geometry.Offset.Zero
+                }
+                override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                    if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) {
+                        // 一覧を流している途中のドラッグでは閉じない
+                        if (consumed.y != 0f) acc = 0f else if (available.y > 0f) acc += available.y
+                    }
+                    return androidx.compose.ui.geometry.Offset.Zero
+                }
+                override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                    val go = acc > pullPx && blank.value
+                    acc = 0f
+                    if (go) { sound.play(GunSe.TAP, view); closeNow.value() }
+                    return androidx.compose.ui.unit.Velocity.Zero
+                }
+            }
+        }
         LazyVerticalGrid(
             state = gridState,
             // 検索中は一番近い候補を指のすぐ上に出す
@@ -172,7 +202,7 @@ fun AllAppsScreen(
             columns = GridCells.Fixed(4),
             contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).nestedScroll(pull),
         ) {
             sections.forEach { (g, list) ->
             if (g != -1) {
@@ -332,6 +362,7 @@ fun LoadoutScreen(
     onChange: (Int, List<String?>) -> Unit,
     onRename: (Int, String) -> Unit,
     onAutoSort: () -> Unit = {},
+    onRestore: (List<Group>) -> Unit = {},
     sound: GunSound,
     onBack: () -> Unit,
     initialGroup: Int = 0,
@@ -344,6 +375,10 @@ fun LoadoutScreen(
     var selSlot by remember {
         mutableIntStateOf(initialSlot ?: slots.indexOfFirst { it == null }.let { if (it < 0) 0 else it })
     }
+    // 直前の並びを覚えておき、間違えても戻せるようにする
+    val history = remember { androidx.compose.runtime.mutableStateListOf<List<Group>>() }
+    fun remember1() { history.add(groups); if (history.size > 20) history.removeAt(0) }
+    fun change(g: Int, n: List<String?>) { remember1(); onChange(g, n) }
     var renaming by remember { mutableStateOf(false) }
     var nameDraft by remember(group) { mutableStateOf(groups.getOrNull(group)?.name ?: "") }
     var q by remember { mutableStateOf("") }
@@ -397,12 +432,59 @@ fun LoadoutScreen(
                 Text(
                     "ジャンルで自動振り分け", color = Brass, fontSize = 12.sp,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                        .clickable { sound.play(GunSe.SWAP, view); onAutoSort() }
+                        .clickable { sound.play(GunSe.SWAP, view); remember1(); onAutoSort() }
                         .padding(vertical = 4.dp, horizontal = 2.dp)
                 )
+                Spacer(Modifier.weight(1f))
+                if (history.isNotEmpty()) {
+                    Text(
+                        "元に戻す", color = Color(0xFF14110B), fontSize = 12.sp, fontFamily = DisplayFont,
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Brass)
+                            .clickable { sound.play(GunSe.EJECT, view); onRestore(history.removeAt(history.size - 1)) }
+                            .padding(vertical = 5.dp, horizontal = 12.dp)
+                    )
+                }
             }
         }
 
+        // 長押ししてそのまま動かすと場所を入れ替えられる
+        var dragFrom by remember(group) { mutableIntStateOf(-1) }
+        var dragPos by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+        val slotsNow = androidx.compose.runtime.rememberUpdatedState(slots)
+        val changeNow = androidx.compose.runtime.rememberUpdatedState { n: List<String?> -> change(group, n) }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        Box(
+            Modifier.pointerInput(group) {
+                fun at(p: androidx.compose.ui.geometry.Offset): Int {
+                    val c = (p.x / (size.width / 5f)).toInt().coerceIn(0, 4)
+                    val r = (p.y / (size.height / 2f)).toInt().coerceIn(0, 1)
+                    return r * 5 + c
+                }
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { p ->
+                        val i = at(p)
+                        if (slotsNow.value.getOrNull(i) != null) {
+                            dragFrom = i; dragPos = p
+                            sound.play(GunSe.COCK, view)
+                        }
+                    },
+                    onDragCancel = { dragFrom = -1 },
+                    onDragEnd = {
+                        val from = dragFrom
+                        val to = at(dragPos)
+                        dragFrom = -1
+                        if (from >= 0 && to != from) {
+                            val n = slotsNow.value.toMutableList()
+                            val t = n[to]; n[to] = n[from]; n[from] = t
+                            changeNow.value(n)
+                            selSlot = to
+                            sound.play(GunSe.LOAD, view)
+                        }
+                    },
+                ) { c, d -> c.consume(); dragPos += d }
+            }
+        ) {
+        Column {
         for (row in 0..1) {
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -421,7 +503,7 @@ fun LoadoutScreen(
                             .clickable { selSlot = i; sound.play(GunSe.TAP, view) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (app != null) {
+                        if (app != null && i != dragFrom) {
                             Image(bitmap = app.icon, contentDescription = app.label, modifier = Modifier.fillMaxSize())
                         } else {
                             Text("${i + 1}", color = Muted, fontSize = 16.sp, fontFamily = DisplayFont)
@@ -429,6 +511,19 @@ fun LoadoutScreen(
                     }
                 }
             }
+        }
+        }
+        val held = slots.getOrNull(dragFrom)?.let { byKey[it] }
+        if (held != null) {
+            val half = with(density) { 35.dp.toPx() }
+            Image(
+                bitmap = held.icon, contentDescription = null,
+                modifier = Modifier.size(70.dp).graphicsLayer {
+                    translationX = dragPos.x - half
+                    translationY = dragPos.y - half
+                },
+            )
+        }
         }
 
         Row(
@@ -446,7 +541,7 @@ fun LoadoutScreen(
                     .clip(RoundedCornerShape(18.dp))
                     .border(1.dp, Color(0xFF3A3F47), RoundedCornerShape(18.dp))
                     .clickable {
-                        val n = slots.toMutableList(); n[selSlot] = null; onChange(group, n)
+                        val n = slots.toMutableList(); n[selSlot] = null; change(group, n)
                         sound.play(GunSe.EJECT, view)
                     }
                     .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -474,7 +569,7 @@ fun LoadoutScreen(
                             val n = slots.toMutableList()
                             if (at >= 0) n[at] = null
                             n[selSlot] = a.key
-                            onChange(group, n)
+                            change(group, n)
                             sound.play(GunSe.LOAD, view)
                             val next = (1..CHAMBERS).map { (selSlot + it) % CHAMBERS }.firstOrNull { n[it] == null }
                             if (next != null) selSlot = next

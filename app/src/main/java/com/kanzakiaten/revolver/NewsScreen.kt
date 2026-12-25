@@ -62,6 +62,13 @@ private val TOPICS = listOf(
     "スポーツ" to "https://news.google.com/rss/headlines/section/topic/SPORTS?hl=ja&gl=JP&ceid=JP:ja",
 )
 
+// 一度読んだ記事は覚えておき、開いた瞬間に出す（10分たったら裏で読み直す）
+private object NewsCache {
+    val items = HashMap<Int, List<NewsItem>>()
+    val at = HashMap<Int, Long>()
+    fun fresh(t: Int) = System.currentTimeMillis() - (at[t] ?: 0L) < 10 * 60 * 1000L
+}
+
 private suspend fun fetchNews(url: String): List<NewsItem> = withContext(Dispatchers.IO) {
     val conn = URL(url).openConnection() as HttpURLConnection
     conn.connectTimeout = 8000
@@ -132,13 +139,22 @@ fun NewsScreen(sound: GunSound, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val view = LocalView.current
     var topic by remember { mutableIntStateOf(0) }
-    var items by remember { mutableStateOf<List<NewsItem>>(emptyList()) }
-    var state by remember { mutableStateOf("loading") }
+    var items by remember { mutableStateOf(NewsCache.items[0] ?: emptyList()) }
+    var state by remember { mutableStateOf(if (NewsCache.items[0] != null) "ok" else "loading") }
     var reload by remember { mutableIntStateOf(0) }
     LaunchedEffect(topic, reload) {
-        state = "loading"
-        items = try { fetchNews(TOPICS[topic].second) } catch (_: Exception) { emptyList() }
-        state = if (items.isEmpty()) "error" else "ok"
+        val t = topic
+        val old = NewsCache.items[t]
+        items = old ?: emptyList()
+        state = if (old != null) "ok" else "loading"
+        if (old != null && NewsCache.fresh(t)) return@LaunchedEffect
+        val got = try { fetchNews(TOPICS[t].second) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
+        if (got.isNotEmpty()) {
+            NewsCache.items[t] = got
+            NewsCache.at[t] = System.currentTimeMillis()
+            items = got
+            state = "ok"
+        } else if (old == null) state = "error"
     }
 
     Column(

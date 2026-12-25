@@ -20,6 +20,9 @@ class Prefs(ctx: Context) {
     var shakeOn: Boolean
         get() = p.getBoolean("shake", true)
         set(v) = p.edit().putBoolean("shake", v).apply()
+    var startMain: Boolean
+        get() = p.getBoolean("start_main", false)
+        set(v) = p.edit().putBoolean("start_main", v).apply()
     var oneTap: Boolean
         get() = p.getBoolean("one_tap", false)
         set(v) = p.edit().putBoolean("one_tap", v).apply()

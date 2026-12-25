@@ -48,6 +48,21 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
     var hapticOn by remember { mutableStateOf(prefs.hapticOn) }
     var loud by remember { mutableStateOf(prefs.loudShot) }
     var shake by remember { mutableStateOf(prefs.shakeOn) }
+    var startMain by remember { mutableStateOf(prefs.startMain) }
+    // 端末側の設定がオンかどうか。設定画面から戻ってきたら調べ直す
+    var badgeOn by remember { mutableStateOf(isBadgeOn(ctx)) }
+    var lockOn by remember { mutableStateOf(isLockOn(ctx)) }
+    var homeOn by remember { mutableStateOf(isHomeDefault(ctx)) }
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val ob = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                badgeOn = isBadgeOn(ctx); lockOn = isLockOn(ctx); homeOn = isHomeDefault(ctx)
+            }
+        }
+        lifecycle.addObserver(ob)
+        onDispose { lifecycle.removeObserver(ob) }
+    }
     var oneTap by remember { mutableStateOf(prefs.oneTap) }
     var gun by remember { mutableStateOf(prefs.gunOn) }
     val scope = rememberCoroutineScope()
@@ -75,13 +90,34 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
         )
         Text("設定", color = Ivory, fontSize = 28.sp, fontFamily = DisplayFont, modifier = Modifier.padding(bottom = 8.dp))
 
-        Section("アプリ")
-        ActionRow("アプリの振り分けチェック") { sound.play(GunSe.TAP, view); onGenreReview() }
-
+        Section("操作")
         ToggleRow("ワンタップで起動", "", oneTap) {
             oneTap = it; prefs.oneTap = it
             sound.play(if (it) GunSe.SHOT else GunSe.TAP, view)
         }
+        ToggleRow("メインから始める", "", startMain) {
+            startMain = it; prefs.startMain = it
+            sound.play(GunSe.SWAP, view)
+        }
+        ActionRow("ダブルタップで画面オフ", lockOn) {
+            SystemActions.open(ctx, android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            toast("「インストールされたアプリ」→「リボルバー」をオンにしてください")
+        }
+        ToggleRow("振ってシリンダー操作", "", shake) {
+            shake = it; prefs.shakeOn = it
+            sound.play(GunSe.SWAP, view)
+        }
+        ToggleRow("構えて撃つ", "", gun) {
+            gun = it; prefs.gunOn = it
+            sound.play(if (it) GunSe.COCK else GunSe.DRY, view)
+        }
+
+        Section("アプリ")
+        ActionRow("アプリの振り分けチェック") { sound.play(GunSe.TAP, view); onGenreReview() }
+        ActionRow("通知バッジ", badgeOn) {
+            SystemActions.open(ctx, android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+        }
+        ActionRow("ウィジェットを配置・移動") { sound.play(GunSe.COCK, view); onWidgets() }
 
         Section("音と振動")
         ToggleRow("効果音", "", soundOn) {
@@ -92,23 +128,28 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
             hapticOn = it; prefs.hapticOn = it; sound.hapticOn = it
             sound.play(GunSe.TAP, view)
         }
-        ToggleRow("振ってシリンダー操作", "", shake) {
-            shake = it; prefs.shakeOn = it
-            sound.play(GunSe.SWAP, view)
-        }
-        ToggleRow("構えて撃つ", "", gun) {
-            gun = it; prefs.gunOn = it
-            sound.play(if (it) GunSe.COCK else GunSe.DRY, view)
-        }
         ToggleRow("派手な発射音", "", loud) {
             loud = it; prefs.loudShot = it; sound.loudShot = it
             sound.play(GunSe.SHOT, view)
         }
-
-        Section("ウィジェット")
-        ActionRow("ウィジェットを配置・移動") { sound.play(GunSe.COCK, view); onWidgets() }
-        Hint("ホームで左にスワイプ", "ウィジェットページ")
-        Hint("ウィジェットを長押し", "配置の編集")
+        ActionRow(if (customCount > 0) "効果音を読み込む（${customCount}個使用中）" else "効果音を読み込む") {
+            picker.launch(arrayOf("audio/*"))
+        }
+        if (customCount > 0) {
+        ActionRow("効果音を元に戻す") {
+                sound.resetAll(); customCount = 0
+                sound.play(GunSe.TICK, view)
+                toast("元の効果音に戻しました")
+            }
+        }
+        ActionRow("着信音・通知音・アラーム音を追加") {
+            scope.launch {
+                val n = SoundInstaller.install(ctx)
+                sound.play(GunSe.COCK, view)
+                toast(if (n > 0) "「Revolver 着信／通知／アラーム」を追加しました。サウンド設定で選んでください" else "追加できませんでした")
+                if (n > 0) SystemActions.open(ctx, android.content.Intent(android.provider.Settings.ACTION_SOUND_SETTINGS))
+            }
+        }
 
         Section("壁紙と背景")
         ActionRow("ロック画面をくるくる回転にする") {
@@ -133,42 +174,24 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
             }
         }
 
-        Section("効果音")
-        ActionRow(if (customCount > 0) "効果音を読み込む（${customCount}個使用中）" else "効果音を読み込む") {
-            picker.launch(arrayOf("audio/*"))
-        }
-        if (customCount > 0) {
-            ActionRow("効果音を元に戻す") {
-                sound.resetAll(); customCount = 0
-                sound.play(GunSe.TICK, view)
-                toast("元の効果音に戻しました")
-            }
-        }
-
-        Section("通知と音")
-        ActionRow("通知バッジ") {
-            SystemActions.open(ctx, android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
-        }
-        ActionRow("着信音・通知音・アラーム音を追加") {
-            scope.launch {
-                val n = SoundInstaller.install(ctx)
-                sound.play(GunSe.COCK, view)
-                toast(if (n > 0) "「Revolver 着信／通知／アラーム」を追加しました。サウンド設定で選んでください" else "追加できませんでした")
-                if (n > 0) SystemActions.open(ctx, android.content.Intent(android.provider.Settings.ACTION_SOUND_SETTINGS))
-            }
-        }
-        ActionRow("ダブルタップで画面オフ") {
-            SystemActions.open(ctx, android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            toast("「インストールされたアプリ」→「リボルバー」をオンにしてください")
-        }
-
         Section("その他")
-        ActionRow("標準のホームアプリ") { SystemActions.openHomeSettings(ctx) }
+        ActionRow("標準のホームアプリ", homeOn) { SystemActions.openHomeSettings(ctx) }
         Text(
             "時計の数字：廻想体 ネクストユーピー（もじワク研究）\n効果音：ニコニ・コモンズ nc258955 / nc281328 / nc109729、Pixabay（victorabdo）",
             color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 32.dp),
         )
     }
+}
+
+private fun secureHas(ctx: android.content.Context, name: String): Boolean =
+    (android.provider.Settings.Secure.getString(ctx.contentResolver, name) ?: "").split(':')
+        .any { it.startsWith(ctx.packageName + "/") }
+private fun isBadgeOn(ctx: android.content.Context) = secureHas(ctx, "enabled_notification_listeners")
+private fun isLockOn(ctx: android.content.Context) = secureHas(ctx, "enabled_accessibility_services")
+private fun isHomeDefault(ctx: android.content.Context): Boolean {
+    val i = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME)
+    return ctx.packageManager.resolveActivity(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+        ?.activityInfo?.packageName == ctx.packageName
 }
 
 @Composable
@@ -199,21 +222,19 @@ private fun ToggleRow(title: String, sub: String, checked: Boolean, onChange: (B
 }
 
 @Composable
-private fun Hint(title: String, sub: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
-        Text(title, color = Ivory, fontSize = 14.sp, modifier = Modifier.weight(0.45f))
-        Text(sub, color = Muted, fontSize = 13.sp, modifier = Modifier.weight(0.55f))
-    }
-}
-
-@Composable
-private fun ActionRow(title: String, onClick: () -> Unit) {
+private fun ActionRow(title: String, on: Boolean? = null, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).background(PanelBg)
             .border(1.dp, Line, RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, color = Ivory, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        if (on != null) {
+            Text(
+                if (on) "オン" else "オフ", color = if (on) BrassLight else Muted, fontSize = 13.sp,
+                fontFamily = DisplayFont, modifier = Modifier.padding(end = 10.dp),
+            )
+        }
         Text("›", color = Brass, fontSize = 20.sp)
     }
     Spacer(Modifier.height(2.dp))
