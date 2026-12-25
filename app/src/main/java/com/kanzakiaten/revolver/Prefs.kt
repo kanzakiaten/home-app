@@ -20,6 +20,12 @@ class Prefs(ctx: Context) {
     var shakeOn: Boolean
         get() = p.getBoolean("shake", true)
         set(v) = p.edit().putBoolean("shake", v).apply()
+    var quickDraw: Boolean
+        get() = p.getBoolean("quick_draw", false)
+        set(v) = p.edit().putBoolean("quick_draw", v).apply()
+    var quickHeight: Int
+        get() = p.getInt("quick_height", 1).coerceIn(0, 2)
+        set(v) = p.edit().putInt("quick_height", v).apply()
     var showEvent: Boolean
         get() = p.getBoolean("show_event", false)
         set(v) = p.edit().putBoolean("show_event", v).apply()

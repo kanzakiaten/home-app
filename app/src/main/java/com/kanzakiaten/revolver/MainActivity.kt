@@ -153,6 +153,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         WidgetHub.startListening()
         NowPlaying.start(this)
+        QuickDraw.homeVisible = true
+        LockService.refreshQuick()
     }
 
     override fun onResume() {
@@ -165,6 +167,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         WidgetHub.stopListening()
         NowPlaying.stop()
+        QuickDraw.homeVisible = false
+        LockService.refreshQuick()
         super.onStop()
     }
 

@@ -4,15 +4,28 @@ import android.accessibilityservice.AccessibilityService
 import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 
-// ホームの空いた所をダブルタップして画面を消すためのユーザー補助サービス
+// ダブルタップでの画面オフと、クイックドロー（右端のつまみ）のためのユーザー補助サービス
 class LockService : AccessibilityService() {
-    override fun onServiceConnected() { instance = this }
+    private var quick: QuickDraw? = null
+
+    override fun onServiceConnected() {
+        instance = this
+        quick?.destroy()
+        quick = QuickDraw(this)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        quick?.refresh()
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
-    override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
+    override fun onDestroy() { quick?.destroy(); quick = null; if (instance === this) instance = null; super.onDestroy() }
 
     companion object {
         @Volatile var instance: LockService? = null
+        fun refreshQuick() { instance?.quick?.refresh() }
         fun lock(): Boolean {
             val s = instance ?: return false
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false

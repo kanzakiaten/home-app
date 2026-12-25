@@ -3,7 +3,7 @@
     <string name="app_name">リボルバー</string>
     <string name="wp_name">リボルバー（回転）</string>
     <string name="wp_desc">シリンダーがゆっくり回り続けるライブ壁紙</string>
-    <string name="lock_desc">ホーム画面の空いた所をダブルタップしたときに画面をオフにします。それ以外の操作や画面の内容は読み取りません。</string>
-    <string name="lock_label">リボルバー（ダブルタップで画面オフ）</string>
+    <string name="lock_desc">ホーム画面のダブルタップで画面をオフにします。クイックドローをオンにすると、ほかのアプリの上に右端のつまみを出し、そこからアプリを起動できます。ほかの操作や画面の内容は読み取りません。</string>
+    <string name="lock_label">リボルバー（画面オフ・クイックドロー）</string>
     <string name="badge_label">リボルバー（通知バッジ）</string>
 </resources>

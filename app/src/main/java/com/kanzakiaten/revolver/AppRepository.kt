@@ -84,6 +84,7 @@ class AppRepository(private val ctx: Context) {
         val result = (apps + pinned(apps, base, ring)).sortedBy { it.label.lowercase() }
         // 消えたアプリや古い版のアイコンを片づける
         dir.listFiles()?.forEach { if (it.name !in used) it.delete() }
+        latest = result
         result
     }
 
@@ -133,6 +134,9 @@ class AppRepository(private val ctx: Context) {
     }
 
     companion object {
+        // 最後に読み込んだ一覧（クイックドローと共用）
+        @Volatile var latest: List<AppEntry> = emptyList()
+
         fun shortcutKey(ctx: Context, s: android.content.pm.ShortcutInfo): String =
             "sc:" + s.`package` + "/" + s.id + "#" + ctx.getSystemService(UserManager::class.java).getSerialNumberForUser(s.userHandle)
     }

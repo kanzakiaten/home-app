@@ -64,6 +64,8 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
         onDispose { lifecycle.removeObserver(ob) }
     }
     var rewards by remember { mutableStateOf(prefs.rewards) }
+    var quick by remember { mutableStateOf(prefs.quickDraw) }
+    var quickH by remember { mutableStateOf(prefs.quickHeight) }
     var oneTap by remember { mutableStateOf(prefs.oneTap) }
     var gun by remember { mutableStateOf(prefs.gunOn) }
     val scope = rememberCoroutineScope()
@@ -113,6 +115,32 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
             modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onBack).padding(10.dp)
         )
         Text("設定", color = Ivory, fontSize = 28.sp, fontFamily = DisplayFont, modifier = Modifier.padding(bottom = 8.dp))
+
+        Section("クイックドロー")
+        ToggleRow("どのアプリからでも撃つ", "", quick && lockOn) {
+            sound.play(if (it) GunSe.COCK else GunSe.TAP, view)
+            quick = it; prefs.quickDraw = it
+            LockService.refreshQuick()
+            if (it && !lockOn) {
+                SystemActions.open(ctx, android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                toast("「インストールされたアプリ」→「リボルバー」をオンにしてください")
+            }
+        }
+        if (quick && lockOn) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuickDraw.HEIGHTS.forEachIndexed { i, (name, _) ->
+                    val on = quickH == i
+                    Text(
+                        "つまみ $name", color = if (on) Color(0xFF14110B) else Ivory, fontSize = 14.sp, fontFamily = DisplayFont,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(if (on) Brass else PanelBg)
+                            .border(1.dp, if (on) Brass else Line, RoundedCornerShape(14.dp))
+                            .clickable { quickH = i; prefs.quickHeight = i; sound.play(GunSe.TICK, view); LockService.refreshQuick() }
+                            .padding(vertical = 14.dp),
+                    )
+                }
+            }
+        }
 
         Section("操作")
         ToggleRow("ワンタップで起動", "", oneTap) {
