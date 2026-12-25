@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -167,6 +168,10 @@ fun HomeScreen(
     onPartTap: (String) -> Unit = {},
     onPartLong: (String) -> Unit = {},
     widgetLayer: @Composable () -> Unit = {},
+    oneTap: Boolean = false,
+    often: List<AppEntry> = emptyList(),
+    onOften: (AppEntry) -> Unit = {},
+    onOftenLong: (AppEntry) -> Unit = {},
 ) {
     val partTap = rememberUpdatedState(onPartTap)
     val partLong = rememberUpdatedState(onPartLong)
@@ -180,6 +185,7 @@ fun HomeScreen(
     val numbers: List<ImageBitmap> = NUMS.map { ImageBitmap.imageResource(it) }
     val itemsState = rememberUpdatedState(items)
     val levelState = rememberUpdatedState(level)
+    val oneTapState = rememberUpdatedState(oneTap)
     val fireState = rememberUpdatedState(onFire)
     var fired by remember { mutableStateOf(false) }
     // 発射演出: 薬室からアイコンが画面いっぱいに飛び出す
@@ -233,8 +239,11 @@ fun HomeScreen(
     }
     val swipeDown = rememberUpdatedState(onSwipeDown)
     LaunchedEffect(sel) { fired = false; selChanged.value(sel) }
+    // シリンダーが入れ替わった直後の連打で、中のアプリを誤って撃たないようにする
+    val tapGuard = remember { longArrayOf(0L) }
     LaunchedEffect(spinToken) {
         if (spinToken != consumedToken) {
+            tapGuard[0] = SystemClock.uptimeMillis() + 350L
             onSpinConsumed(spinToken)
             sound.play(GunSe.SWAP, view)
             for (i in 0 until CHAMBERS) shown[i] = true
@@ -442,6 +451,40 @@ fun HomeScreen(
                                 (pivot + rotateVec(chamberLocal(it), rot.value) - pos).getDistance() < iconPxG * 0.62f
                             }
                         }
+                        fun fireAt(hit: Int) {
+                            val item = itemsState.value.getOrNull(hit)?.takeIf { shown[hit] && !cylOpen }
+                            if (item != null) {
+                                fired = true
+                                val lvl = levelState.value
+                                val c = pivot + rotateVec(chamberLocal(hit), rot.value)
+                                val half = iconPxG / 2f
+                                val rect = android.graphics.Rect(
+                                    (c.x - half).roundToInt(), (c.y - half).roundToInt(),
+                                    (c.x + half).roundToInt(), (c.y + half).roundToInt(),
+                                )
+                                if (lvl == 1) {
+                                    sound.play(GunSe.SHOT, view)
+                                    scope.launch {
+                                        recoil.animateTo(1f, tween(45))
+                                        recoil.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = 520f))
+                                    }
+                                    burstAt = c
+                                    burstIcon = item.icon
+                                    scope.launch {
+                                        burst.snapTo(0f)
+                                        burst.animateTo(1f, tween(220, easing = FastOutLinearInEasing))
+                                        fireState.value(hit, rect)
+                                        delay(700)
+                                        burstAt = null
+                                        burst.snapTo(0f)
+                                    }
+                                } else {
+                                    fireState.value(hit, rect)
+                                }
+                            } else {
+                                sound.play(GunSe.DRY, view)
+                            }
+                        }
                         var lastEmptyTap = 0L
                         detectTapGestures(onLongPress = { pos ->
                             val hit = hitAt(pos)
@@ -479,48 +522,22 @@ fun HomeScreen(
                             }
                             if (v.getDistance() <= outerR) {
                                 val hit = hitAt(pos)
-                                if (hit >= 0) {
+                                if (hit >= 0 && SystemClock.uptimeMillis() > tapGuard[0]) {
                                     val cur = selIndex(rot.value)
                                     if (hit == cur) {
-                                        val item = itemsState.value.getOrNull(hit)?.takeIf { shown[hit] && !cylOpen }
-                                        if (item != null) {
-                                            fired = true
-                                            val lvl = levelState.value
-                                            val c = pivot + rotateVec(chamberLocal(hit), rot.value)
-                                            val half = iconPxG / 2f
-                                            val rect = android.graphics.Rect(
-                                                (c.x - half).roundToInt(), (c.y - half).roundToInt(),
-                                                (c.x + half).roundToInt(), (c.y + half).roundToInt(),
-                                            )
-                                            if (lvl == 1) {
-                                                sound.play(GunSe.SHOT, view)
-                                                scope.launch {
-                                                    recoil.animateTo(1f, tween(45))
-                                                    recoil.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = 520f))
-                                                }
-                                                burstAt = c
-                                                burstIcon = item.icon
-                                                scope.launch {
-                                                    burst.snapTo(0f)
-                                                    burst.animateTo(1f, tween(220, easing = FastOutLinearInEasing))
-                                                    fireState.value(hit, rect)
-                                                    delay(700)
-                                                    burstAt = null
-                                                    burst.snapTo(0f)
-                                                }
-                                            } else {
-                                                fireState.value(hit, rect)
-                                            }
-                                        } else {
-                                            sound.play(GunSe.DRY, view)
-                                        }
+                                        fireAt(hit)
                                     } else {
                                         val curU = selFloat(rot.value).roundToInt()
                                         var d = ((hit - cur) % CHAMBERS + CHAMBERS) % CHAMBERS
                                         if (d > CHAMBERS / 2) d -= CHAMBERS
                                         scope.launch {
-                                            rot.animateTo(rotFor(curU + d), tween(380, easing = FastOutSlowInEasing))
-                                            sound.play(GunSe.COCK, view)
+                                            // シリンダー選びは1回で開く。アプリは「ワンタップで起動」のときだけ続けて撃つ
+                                            val go = levelState.value == 0 || oneTapState.value
+                                            rot.animateTo(
+                                                rotFor(curU + d),
+                                                tween(if (go) 120 + 35 * abs(d) else 380, easing = FastOutSlowInEasing),
+                                            )
+                                            if (go && !gun.isOpen) fireAt(hit) else sound.play(GunSe.COCK, view)
                                         }
                                     }
                                 }
@@ -737,11 +754,11 @@ fun HomeScreen(
             Column(
                 Modifier
                     .offset(x = 20.dp, y = panelTop)
-                    .width(196.dp)
+                    .width(216.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color(0xC80A0C0F))
                     .border(1.dp, Line, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, color = Brass, fontSize = 12.sp, fontFamily = DisplayFont, letterSpacing = 1.sp,
@@ -766,6 +783,7 @@ fun HomeScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+                if (often.isNotEmpty()) OftenRow(often, badges, sound, onOften, onOftenLong)
             }
         }
 
@@ -817,6 +835,39 @@ fun HomeScreen(
         // 弾倉（開いているときだけ見える）
         BackHandler(enabled = gun.isOpen) { gunClose() }
         GunOverlay(gun, sound, view)
+    }
+}
+
+// よく使うアプリ（シリンダーを回さずにすぐ起動）
+@Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun OftenRow(
+    apps: List<AppEntry>, badges: Map<String, Int>, sound: GunSound,
+    onTap: (AppEntry) -> Unit, onLong: (AppEntry) -> Unit,
+) {
+    val view = LocalView.current
+    Box(Modifier.padding(top = 10.dp, bottom = 6.dp).fillMaxWidth().height(1.dp).background(Brass.copy(alpha = 0.3f)))
+    Row(Modifier.fillMaxWidth()) {
+        apps.forEach { a ->
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .combinedClickable(
+                        onClick = { sound.play(GunSe.SHOT, view); onTap(a) },
+                        onLongClick = { sound.play(GunSe.TAP, view); onLong(a) },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(bitmap = a.icon, contentDescription = a.label, modifier = Modifier.size(44.dp))
+                if ((badges[a.packageName] ?: 0) > 0) {
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(3.dp).size(11.dp).clip(CircleShape)
+                            .background(BrassLight).border(1.dp, Color(0xFF6B4A1C), CircleShape)
+                    )
+                }
+            }
+        }
     }
 }
 

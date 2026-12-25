@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 
 data class AppEntry(
@@ -30,6 +32,7 @@ data class AppEntry(
     val icon: ImageBitmap,
     val custom: Boolean,
     val category: Int = -1,
+    val installedAt: Long = 0L,
 )
 
 class AppRepository(private val ctx: Context) {
@@ -41,21 +44,24 @@ class AppRepository(private val ctx: Context) {
         val opts = BitmapFactory.Options().apply { inScaled = false }
         val base = BitmapFactory.decodeResource(ctx.resources, R.drawable.rv_frame_base, opts)
         val ring = BitmapFactory.decodeResource(ctx.resources, R.drawable.rv_frame_ring, opts)
-        val cache = HashMap<Int, ImageBitmap>()
-        val result = ArrayList<AppEntry>()
+        val cache = java.util.concurrent.ConcurrentHashMap<Int, ImageBitmap>()
+        val dir = java.io.File(ctx.cacheDir, "icons_v1").apply { mkdirs() }
+        val used = java.util.Collections.synchronizedSet(HashSet<String>())
+        val jobs = ArrayList<kotlinx.coroutines.Deferred<AppEntry>>()
         for (user in userManager.userProfiles) {
             val serial = userManager.getSerialNumberForUser(user)
             for (info in launcherApps.getActivityList(null, user)) {
                 val pkg = info.componentName.packageName
                 if (pkg == ctx.packageName) continue
+                jobs += async {
                 val label = info.label?.toString() ?: pkg
                 val res = RevolverIcons.find(pkg, label)
                 val icon = if (res != null) {
-                    cache.getOrPut(res) { decodeScaled(res, opts).asImageBitmap() }
+                    cache.getOrPut(res) { decodeScaled(res, BitmapFactory.Options().apply { inScaled = false }).asImageBitmap() }
                 } else {
-                    composeIcon(info, base, ring).asImageBitmap()
+                    cachedIcon(info, serial, dir, used) { composeIcon(info, base, ring) }.asImageBitmap()
                 }
-                result += AppEntry(
+                AppEntry(
                     key = info.componentName.flattenToString() + "#" + serial,
                     label = label,
                     packageName = pkg,
@@ -64,10 +70,36 @@ class AppRepository(private val ctx: Context) {
                     icon = icon,
                     custom = res != null,
                     category = info.applicationInfo?.category ?: -1,
+                    installedAt = info.firstInstallTime,
                 )
+                }
             }
         }
-        result.sortedBy { it.label.lowercase() }
+        val result = jobs.awaitAll().sortedBy { it.label.lowercase() }
+        // 消えたアプリや古い版のアイコンを片づける
+        dir.listFiles()?.forEach { if (it.name !in used) it.delete() }
+        result
+    }
+
+    // 枠付きアイコンは作るのに時間がかかるので保存しておく。
+    // アプリが更新されると sourceDir が変わるので、そのとき作り直す
+    private fun cachedIcon(
+        info: LauncherActivityInfo, serial: Long, dir: java.io.File, used: MutableSet<String>, make: () -> Bitmap,
+    ): Bitmap {
+        val id = info.componentName.flattenToString() + "#" + serial + "#" + (info.applicationInfo?.sourceDir ?: "")
+        val name = java.security.MessageDigest.getInstance("MD5").digest(id.toByteArray())
+            .joinToString("") { "%02x".format(it) } + ".png"
+        used += name
+        val f = java.io.File(dir, name)
+        if (f.exists()) BitmapFactory.decodeFile(f.path)?.let { return it }
+        val b = make()
+        try {
+            val tmp = java.io.File.createTempFile("ic", ".tmp", dir)
+            tmp.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            tmp.renameTo(f)
+        } catch (_: Exception) {
+        }
+        return b
     }
 
     fun launch(app: AppEntry, view: android.view.View? = null, from: Rect? = null) {
@@ -76,6 +108,7 @@ class AppRepository(private val ctx: Context) {
                 android.app.ActivityOptions.makeScaleUpAnimation(view, from.left, from.top, from.width(), from.height()).toBundle()
             } else null
             launcherApps.startMainActivity(app.component, app.user, from, opts)
+            Usage.record(app.key)
         } catch (_: Exception) {
         }
     }

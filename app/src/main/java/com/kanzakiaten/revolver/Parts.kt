@@ -154,7 +154,7 @@ fun PartAssignScreen(
     val view = LocalView.current
     var q by remember { mutableStateOf("") }
     val filtered = remember(q, apps) {
-        if (q.isBlank()) apps else apps.filter { it.label.contains(q.trim(), ignoreCase = true) }
+        AppSearch.search(apps, q, { it.label })
     }
     Column(
         Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 16.dp)

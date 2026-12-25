@@ -21,8 +21,44 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
 
 enum class Screen { Home, All, Loadout, Settings, News, Play, PartAssign, GenreReview, GenreFix, WidgetPick, Widgets }
+
+// 左右のページは横からすべり込ませる。前の画面は残さず、すぐ消す
+private fun pageX(s: Screen): Int? = when (s) {
+    Screen.News -> -1
+    Screen.Home -> 0
+    Screen.Widgets -> 1
+    Screen.Play -> 2
+    else -> null
+}
+
+@androidx.compose.runtime.Composable
+private fun PageSlide(s: Screen, content: @androidx.compose.runtime.Composable () -> Unit) {
+    val prev = remember { arrayOf(s) }
+    val anim = remember(s) {
+        val a = pageX(prev[0])
+        val b = pageX(s)
+        val from = when {
+            prev[0] == s -> 0f to 0f
+            a != null && b != null -> (if (b > a) 1f else -1f) to 0f
+            b == null -> 0f to 0.06f // 一覧・設定は下から少し浮き上がる
+            else -> 0f to 0f
+        }
+        prev[0] = s
+        from to androidx.compose.animation.core.Animatable(if (from == 0f to 0f) 0f else 1f)
+    }
+    LaunchedEffect(anim) {
+        anim.second.animateTo(0f, androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    androidx.compose.foundation.layout.Box(
+        androidx.compose.ui.Modifier.fillMaxSize().graphicsLayer {
+            translationX = size.width * anim.first.first * anim.second.value
+            translationY = size.height * anim.first.second * anim.second.value
+        }
+    ) { content() }
+}
 
 class MainActivity : ComponentActivity() {
     private lateinit var sound: GunSound
@@ -43,6 +79,8 @@ class MainActivity : ComponentActivity() {
     private val editingPart = mutableStateOf("001")
     private val widgetEdit = mutableStateOf(false)
     private val magOpen = mutableStateOf(false)
+    private data class SheetTarget(val app: AppEntry, val group: Int, val slot: Int)
+    private val sheet = mutableStateOf<SheetTarget?>(null)
     // ウィジェットを追加する先のページ（追加画面を開いたページ）
     private var widgetTarget = WidgetPage.RIGHT
     private fun pageScreen(page: Int) = if (page == WidgetPage.RIGHT) Screen.Widgets else Screen.Home
@@ -144,6 +182,7 @@ class MainActivity : ComponentActivity() {
         val loadout = Loadout(this)
         val partStore = PartStore(this)
         Genres.load(this)
+        Usage.init(this)
         WidgetStore.init(this)
         WidgetHub.init(this)
         WidgetHub.cleanup(WidgetStore.items.value.map { it.id }.filter { it > 0 }.toSet())
@@ -214,6 +253,13 @@ class MainActivity : ComponentActivity() {
                     val lvl = level.intValue
                     val og = openGroup.intValue
 
+                    val scores by Usage.scores.collectAsState()
+                    // メインのシリンダーを開かなくても使えるように、よく使う4つをホームに出す
+                    val often = remember(scores, byKey) {
+                        scores.entries.filter { it.value > 0.2f }.sortedByDescending { it.value }
+                            .mapNotNull { byKey[it.key] }.take(4)
+                    }
+                    PageSlide(screen.value) {
                     when (screen.value) {
                         Screen.Home -> {
                             BackHandler {
@@ -235,6 +281,7 @@ class MainActivity : ComponentActivity() {
                                 sound = sound,
                                 onFire = { i, rect ->
                                     if (level.intValue == 0) {
+                                        groupSel.intValue = i
                                         openGroup.intValue = i
                                         setLevel(1)
                                     } else {
@@ -254,10 +301,15 @@ class MainActivity : ComponentActivity() {
                                 onEditSlot = { i ->
                                     if (level.intValue == 0) {
                                         loadoutGroup.intValue = i; loadoutSlot.value = null
+                                        screen.value = Screen.Loadout
                                     } else {
-                                        loadoutGroup.intValue = openGroup.intValue; loadoutSlot.value = i
+                                        val a = groups[openGroup.intValue].slots.getOrNull(i)?.let { byKey[it] }
+                                        if (a != null) sheet.value = SheetTarget(a, openGroup.intValue, i)
+                                        else {
+                                            loadoutGroup.intValue = openGroup.intValue; loadoutSlot.value = i
+                                            screen.value = Screen.Loadout
+                                        }
                                     }
-                                    screen.value = Screen.Loadout
                                 },
                                 onSelChanged = { s ->
                                     if (level.intValue == 0) groupSel.intValue = s else appSel[openGroup.intValue] = s
@@ -280,6 +332,17 @@ class MainActivity : ComponentActivity() {
                                 consumedToken = consumedToken.intValue,
                                 onSpinConsumed = { consumedToken.intValue = it },
                                 onBackLevel = { setLevel(0) },
+                                oneTap = prefs.oneTap,
+                                often = often,
+                                onOften = { a ->
+                                    window.decorView.postDelayed({ sound.play(GunSe.EJECT) }, 260L)
+                                    repo.launch(a)
+                                },
+                                onOftenLong = { a ->
+                                    val g = groups.indexOfFirst { a.key in it.slots }
+                                    sheet.value = SheetTarget(a, g, if (g >= 0) groups[g].slots.indexOf(a.key) else -1)
+                                },
+                                badges = badges,
                                 shakeEnabled = prefs.shakeOn,
                                 gunEnabled = prefs.gunOn,
                                 assignedParts = parts.keys,
@@ -287,6 +350,23 @@ class MainActivity : ComponentActivity() {
                                 onPartLong = { id -> editingPart.value = id; screen.value = Screen.PartAssign },
                             )
                             if (magOpen.value) MagazineSheet(sound = sound, onClose = { magOpen.value = false })
+                            sheet.value?.let { t ->
+                                AppSheet(
+                                    app = t.app,
+                                    sound = sound,
+                                    shortcuts = remember(t) {
+                                        repo.shortcuts(t.app).map { s -> (s.shortLabel?.toString() ?: "") to { repo.startShortcut(s) } }
+                                    },
+                                    placed = t.slot >= 0,
+                                    onSwap = {
+                                        loadoutGroup.intValue = t.group; loadoutSlot.value = t.slot
+                                        screen.value = Screen.Loadout
+                                    },
+                                    onClear = { updateGroup(t.group, groups[t.group].slots.toMutableList().also { it[t.slot] = null }) },
+                                    onInfo = { repo.showInfo(t.app) },
+                                    onClose = { sheet.value = null },
+                                )
+                            }
                             }
                         }
                         Screen.Widgets -> androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
@@ -327,6 +407,12 @@ class MainActivity : ComponentActivity() {
                                 if (at >= 0) n[at] = null
                                 n[appSel[g]] = a.key
                                 updateGroup(g, n)
+                            },
+                            scores = scores,
+                            groups = groups,
+                            onPut = { a, g ->
+                                val at = groups[g].slots.indexOfFirst { it == null }
+                                if (at >= 0) updateGroup(g, groups[g].slots.toMutableList().also { it[at] = a.key })
                             },
                             onInfo = { repo.showInfo(it) },
                             onUninstall = { SystemActions.uninstall(this@MainActivity, it.packageName) },
@@ -384,6 +470,7 @@ class MainActivity : ComponentActivity() {
                             onBack = goHome,
                         )
                     }
+                    }
                 }
             }
         }
@@ -406,6 +493,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         magOpen.value = false
+        sheet.value = null
         widgetEdit.value = false
         if (screen.value == Screen.Home) {
             if (level.intValue == 1) setLevel(0)

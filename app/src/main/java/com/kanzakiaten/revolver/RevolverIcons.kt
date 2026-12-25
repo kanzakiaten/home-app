@@ -102,13 +102,16 @@ object RevolverIcons {
     private val byPackage: Map<String, Int> =
         entries.flatMap { e -> e.packages.map { it to e.drawable } }.toMap()
 
+    // 同じ会社の別アプリ（Google Home など）が同じ絵になって見分けられなくなるのを防ぐ
+    private val EXACT_ONLY = setOf("LINE", "Google", "Amazon", "YouTube", "Facebook", "Instagram", "Zoom", "Netflix", "Spotify", "Claude", "Keep")
+
     fun find(packageName: String, appLabel: String): Int? {
         byPackage[packageName]?.let { return it }
         val l = appLabel.trim().lowercase()
         if (l.isEmpty()) return null
         return entries.firstOrNull { e ->
             val k = e.label.lowercase()
-            l == k || (k.length >= 2 && l.startsWith(k)) || (l.length >= 2 && k.startsWith(l))
+            l == k || e.label !in EXACT_ONLY && k.length >= 2 && l.startsWith(k) || l.length >= 2 && k.startsWith(l))
         }?.drawable
     }
 }

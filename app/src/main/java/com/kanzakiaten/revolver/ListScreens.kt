@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -101,6 +103,14 @@ private fun SearchField(q: String, onGo: () -> Unit = {}, onQ: (String) -> Unit)
     )
 }
 
+private const val SEC_OFTEN = -3
+private const val SEC_NEW = -2
+private fun sectionName(g: Int) = when (g) {
+    SEC_OFTEN -> "よく使う"
+    SEC_NEW -> "新しく入れた"
+    else -> Genres.NAMES[g]
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AllAppsScreen(
@@ -116,81 +126,73 @@ fun AllAppsScreen(
     onAssign: (AppEntry) -> Unit = {},
     onInfo: (AppEntry) -> Unit = {},
     onUninstall: (AppEntry) -> Unit = {},
+    scores: Map<String, Float> = emptyMap(),
+    groups: List<Group> = emptyList(),
+    onPut: (AppEntry, Int) -> Unit = { _, _ -> },
 ) {
     BackHandler(onBack = onBack)
+    var putFor by remember { mutableStateOf<String?>(null) }
     var menuFor by remember { mutableStateOf<String?>(null) }
     var genreFor by remember { mutableStateOf<String?>(null) }
     var genreTick by remember { mutableIntStateOf(0) }
     val view = LocalView.current
     var q by remember { mutableStateOf("") }
     val filtered = remember(q, apps) {
-        if (q.isBlank()) apps else apps.filter { it.label.contains(q.trim(), ignoreCase = true) }
+        AppSearch.search(apps, q, { it.label }, { scores[it.key] ?: 0f })
     }
     Column(
-        Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 16.dp)
+        Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime)).padding(horizontal = 16.dp)
     ) {
         TopBar("ホーム", onBack, "装填設定", onLoadout)
         Text("シリンダー交換", color = Ivory, fontSize = 28.sp, fontFamily = DisplayFont)
-        Text("全アプリ ・ ${apps.size}本", color = Brass, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
-        SearchField(q, onGo = {
-            filtered.firstOrNull()?.let { sound.play(GunSe.SHOT, view); onLaunch(it) }
-        }) { q = it }
+        Text("全アプリ ・ ${apps.size}本", color = Brass, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp, bottom = 4.dp))
         // ジャンルごとのまとまり（検索中は1つにまとめる）
         val sections = remember(filtered, q, genreTick) {
             if (q.isNotBlank()) listOf(-1 to filtered)
-            else filtered.groupBy { Genres.of(it) }.toSortedMap().map { it.key to it.value }
+            else buildList<Pair<Int, List<AppEntry>>> {
+                val often = apps.filter { (scores[it.key] ?: 0f) > 0.2f }.sortedByDescending { scores[it.key] ?: 0f }.take(8)
+                if (often.isNotEmpty()) add(SEC_OFTEN to often)
+                val since = System.currentTimeMillis() - 3L * 24 * 60 * 60 * 1000
+                val fresh = apps.filter { it.installedAt > since }.sortedByDescending { it.installedAt }.take(8)
+                if (fresh.isNotEmpty()) add(SEC_NEW to fresh)
+                filtered.groupBy { Genres.of(it) }.toSortedMap().forEach { (g, l) -> add(g to l) }
+            }
         }
         val headerIndex = remember(sections) {
             var idx = 0
-            sections.associate { (g, list) -> val h = idx; idx += (if (g >= 0) 1 else 0) + list.size; g to h }
+            sections.associate { (g, list) -> val h = idx; idx += (if (g != -1) 1 else 0) + list.size; g to h }
         }
         val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         val scope = androidx.compose.runtime.rememberCoroutineScope()
-        if (q.isBlank()) {
-            androidx.compose.foundation.lazy.LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-            ) {
-                items(sections.size) { si ->
-                    val g = sections[si].first
-                    Text(
-                        Genres.NAMES[g], color = Ivory, fontSize = 12.sp, maxLines = 1, softWrap = false,
-                        modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(PanelBg)
-                            .border(1.dp, Line, RoundedCornerShape(16.dp))
-                            .clickable {
-                                sound.play(GunSe.TICK, view)
-                                scope.launch { gridState.animateScrollToItem(headerIndex[g] ?: 0) }
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                    )
-                }
-            }
-        }
+        androidx.compose.runtime.LaunchedEffect(q) { gridState.scrollToItem(0) }
         LazyVerticalGrid(
             state = gridState,
+            // 検索中は一番近い候補を指のすぐ上に出す
+            reverseLayout = q.isNotBlank(),
             columns = GridCells.Fixed(4),
             contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.weight(1f),
         ) {
             sections.forEach { (g, list) ->
-            if (g >= 0) {
+            if (g != -1) {
                 item(key = "genre_$g", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                        Text(Genres.NAMES[g], color = Brass, fontSize = 15.sp, fontFamily = DisplayFont)
+                        Text(sectionName(g), color = Brass, fontSize = 15.sp, fontFamily = DisplayFont)
                         Box(Modifier.padding(start = 10.dp).weight(1f).height(1.dp).background(Brass.copy(alpha = 0.35f)))
                         Text("${list.size}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp))
                     }
                 }
             }
-            items(list, key = { it.key }) { a ->
+            items(list, key = { "$g:" + it.key }) { a ->
+                val cell = "$g:" + a.key
                 Box {
                 Column(
                     Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .combinedClickable(
                             onClick = { sound.play(GunSe.SHOT, view); view.postDelayed({ sound.play(GunSe.EJECT) }, 260L); onLaunch(a) },
-                            onLongClick = { sound.play(GunSe.TAP, view); menuFor = a.key },
+                            onLongClick = { sound.play(GunSe.TAP, view); menuFor = cell },
                         )
                         .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -219,11 +221,11 @@ fun AllAppsScreen(
                     )
                 }
                 DropdownMenu(
-                    expanded = menuFor == a.key,
+                    expanded = menuFor == cell,
                     onDismissRequest = { menuFor = null },
                     modifier = Modifier.background(PanelBg),
                 ) {
-                    if (menuFor == a.key) {
+                    if (menuFor == cell) {
                         shortcutsFor(a).forEach { (label, run) ->
                             DropdownMenuItem(
                                 text = { Text(label, color = BrassLight) },
@@ -236,8 +238,12 @@ fun AllAppsScreen(
                         onClick = { menuFor = null; sound.play(GunSe.LOAD, view); onAssign(a) },
                     )
                     DropdownMenuItem(
+                        text = { Text("ほかのシリンダーに装填", color = Ivory) },
+                        onClick = { menuFor = null; putFor = cell },
+                    )
+                    DropdownMenuItem(
                         text = { Text("ジャンルを変更", color = Ivory) },
-                        onClick = { menuFor = null; genreFor = a.key },
+                        onClick = { menuFor = null; genreFor = cell },
                     )
                     DropdownMenuItem(
                         text = { Text("アプリ情報", color = Ivory) },
@@ -249,7 +255,27 @@ fun AllAppsScreen(
                     )
                 }
                 DropdownMenu(
-                    expanded = genreFor == a.key,
+                    expanded = putFor == cell,
+                    onDismissRequest = { putFor = null },
+                    modifier = Modifier.background(PanelBg),
+                ) {
+                    groups.forEachIndexed { gi, grp ->
+                        val n = grp.slots.count { it != null }
+                        val inside = a.key in grp.slots
+                        DropdownMenuItem(
+                            enabled = !inside && n < CHAMBERS,
+                            text = {
+                                Text(
+                                    "${gi + 1}  ${grp.name}  ${if (inside) "装填済み" else "$n/$CHAMBERS"}",
+                                    color = if (inside || n >= CHAMBERS) Muted else Ivory,
+                                )
+                            },
+                            onClick = { putFor = null; sound.play(GunSe.LOAD, view); onPut(a, gi) },
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = genreFor == cell,
                     onDismissRequest = { genreFor = null },
                     modifier = Modifier.background(PanelBg),
                 ) {
@@ -270,6 +296,31 @@ fun AllAppsScreen(
             }
             }
         }
+        if (q.isBlank()) {
+            androidx.compose.foundation.lazy.LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            ) {
+                items(sections.size) { si ->
+                    val g = sections[si].first
+                    Text(
+                        sectionName(g), color = Ivory, fontSize = 12.sp, maxLines = 1, softWrap = false,
+                        modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(PanelBg)
+                            .border(1.dp, Line, RoundedCornerShape(16.dp))
+                            .clickable {
+                                sound.play(GunSe.TICK, view)
+                                scope.launch { gridState.animateScrollToItem(headerIndex[g] ?: 0) }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        SearchField(q, onGo = {
+            filtered.firstOrNull()?.let { sound.play(GunSe.SHOT, view); onLaunch(it) }
+        }) { q = it }
+        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -297,10 +348,10 @@ fun LoadoutScreen(
     var nameDraft by remember(group) { mutableStateOf(groups.getOrNull(group)?.name ?: "") }
     var q by remember { mutableStateOf("") }
     val filtered = remember(q, apps) {
-        if (q.isBlank()) apps else apps.filter { it.label.contains(q.trim(), ignoreCase = true) }
+        AppSearch.search(apps, q, { it.label })
     }
     Column(
-        Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 16.dp)
+        Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime)).padding(horizontal = 16.dp)
     ) {
         TopBar("戻る", onBack, "完了", onBack)
         Text("装填設定", color = Ivory, fontSize = 28.sp, fontFamily = DisplayFont)

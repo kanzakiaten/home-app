@@ -48,6 +48,7 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
     var hapticOn by remember { mutableStateOf(prefs.hapticOn) }
     var loud by remember { mutableStateOf(prefs.loudShot) }
     var shake by remember { mutableStateOf(prefs.shakeOn) }
+    var oneTap by remember { mutableStateOf(prefs.oneTap) }
     var gun by remember { mutableStateOf(prefs.gunOn) }
     val scope = rememberCoroutineScope()
     fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
@@ -76,6 +77,11 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
 
         Section("アプリ")
         ActionRow("アプリの振り分けチェック") { sound.play(GunSe.TAP, view); onGenreReview() }
+
+        ToggleRow("ワンタップで起動", "", oneTap) {
+            oneTap = it; prefs.oneTap = it
+            sound.play(if (it) GunSe.SHOT else GunSe.TAP, view)
+        }
 
         Section("音と振動")
         ToggleRow("効果音", "", soundOn) {
