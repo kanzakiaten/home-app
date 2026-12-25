@@ -20,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -856,7 +857,7 @@ fun HomeScreen(
                     .then(
                         if (level != 1) Modifier else Modifier.pointerInput(Unit) {
                             var dx = 0f
-                            androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                            detectHorizontalDragGestures(
                                 onDragStart = { dx = 0f },
                                 onDragEnd = { if (abs(dx) > 48.dp.toPx()) cycle.value(if (dx < 0f) 1 else -1) },
                             ) { c, d -> c.consume(); dx += d }
