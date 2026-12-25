@@ -58,7 +58,12 @@ class QuickDraw(private val svc: AccessibilityService) {
 
     private val screenEvents = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
-            locked = i?.action != Intent.ACTION_USER_PRESENT
+            locked = when (i?.action) {
+                Intent.ACTION_USER_PRESENT -> false
+                // ロックがかかる前にすぐ点け直したとき
+                Intent.ACTION_SCREEN_ON -> svc.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+                else -> true
+            }
             if (locked) closeStage()
             refresh()
         }
@@ -70,6 +75,7 @@ class QuickDraw(private val svc: AccessibilityService) {
         locked = svc.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
         svc.registerReceiver(screenEvents, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
         })
         refresh()
