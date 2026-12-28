@@ -4,28 +4,19 @@ import android.accessibilityservice.AccessibilityService
 import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 
-// ダブルタップでの画面オフと、クイックドロー（右端のつまみ）のためのユーザー補助サービス
+// ダブルタップでの画面オフだけに使うユーザー補助サービス。
+// 決済アプリはユーザー補助がオンだと止まることがあるので、ほかの機能はここに載せない
 class LockService : AccessibilityService() {
-    private var quick: QuickDraw? = null
-
-    override fun onServiceConnected() {
-        instance = this
-        quick?.destroy()
-        quick = QuickDraw(this)
-    }
-
-    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
-        super.onConfigurationChanged(newConfig)
-        quick?.refresh()
-    }
+    override fun onServiceConnected() { instance = this }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
-    override fun onDestroy() { quick?.destroy(); quick = null; if (instance === this) instance = null; super.onDestroy() }
+    override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
 
     companion object {
         @Volatile var instance: LockService? = null
-        fun refreshQuick() { instance?.quick?.refresh() }
+        // ユーザー補助を自分からオフにする
+        fun turnOff() { instance?.disableSelf(); instance = null }
         fun lock(): Boolean {
             val s = instance ?: return false
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false

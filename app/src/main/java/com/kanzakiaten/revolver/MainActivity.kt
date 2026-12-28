@@ -154,7 +154,7 @@ class MainActivity : ComponentActivity() {
         WidgetHub.startListening()
         NowPlaying.start(this)
         QuickDraw.homeVisible = true
-        LockService.refreshQuick()
+        QuickDraw.sync(this)
     }
 
     override fun onResume() {
@@ -168,7 +168,7 @@ class MainActivity : ComponentActivity() {
         WidgetHub.stopListening()
         NowPlaying.stop()
         QuickDraw.homeVisible = false
-        LockService.refreshQuick()
+        QuickDraw.sync(this)
         super.onStop()
     }
 
@@ -253,7 +253,7 @@ class MainActivity : ComponentActivity() {
                                     PartFn.TORCH -> Torch.toggle(this@MainActivity)
                                     PartFn.NOTIFY -> SystemActions.expandNotifications(this@MainActivity)
                                     PartFn.LOCK -> if (!LockService.lock()) {
-                                        Toast.makeText(this@MainActivity, "設定 →「ダブルタップで画面オフ」を有効にしてください", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(this@MainActivity, "設定の「ダブルタップで画面オフ」がオフです", Toast.LENGTH_SHORT).show()
                                     }
                                     PartFn.NEWS -> screen.value = Screen.News
                                     PartFn.PLAY -> screen.value = Screen.Play
@@ -379,11 +379,7 @@ class MainActivity : ComponentActivity() {
                                 onSwipeDown = { SystemActions.expandNotifications(this@MainActivity) },
                                 onClock = { SystemActions.openAlarms(this@MainActivity) },
                                 onDate = { SystemActions.openCalendar(this@MainActivity) },
-                                onDoubleTapEmpty = {
-                                    if (!LockService.lock()) {
-                                        Toast.makeText(this@MainActivity, "設定 →「ダブルタップで画面オフ」を有効にしてください", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
+                                onDoubleTapEmpty = { LockService.lock() },
                                 onSwipeRight = { screen.value = Screen.News },
                                 onSwipeLeft = { widgetEdit.value = false; screen.value = Screen.Widgets },
                                 level = lvl,

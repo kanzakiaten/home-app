@@ -1,9 +1,9 @@
 package com.kanzakiaten.revolver
 
-import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -21,6 +21,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -37,10 +38,31 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // クイックドロー: どのアプリの上でも、右端のつまみからシリンダーを引き抜いて次のアプリを撃つ
-class QuickDraw(private val svc: AccessibilityService) {
+class QuickDraw private constructor(private val svc: Context) {
     companion object {
         // 自分のホーム画面が出ている間は、つまみを隠す
         @Volatile var homeVisible = false
+        // 支払い中の誤操作を防ぐため、決済・銀行アプリを開いたら次にホームへ戻るまで隠す
+        @Volatile private var quiet = false
+        private val MONEY = Regex("pay|ペイ|払い|銀行|バンク|bank|証券|カード|card|wallet|ウォレット", RegexOption.IGNORE_CASE)
+
+        @SuppressLint("StaticFieldLeak") // 持つのは applicationContext だけ
+        private var current: QuickDraw? = null
+
+        fun allowed(ctx: Context) = Settings.canDrawOverlays(ctx)
+
+        // 設定と許可に合わせて動かす・止める（メインスレッドから呼ぶ）
+        fun sync(ctx: Context) {
+            val app = ctx.applicationContext
+            if (homeVisible) quiet = false
+            if (Prefs(app).quickDraw && allowed(app)) (current ?: QuickDraw(app).also { current = it }).refresh()
+            else { current?.destroy(); current = null }
+        }
+
+        fun launched(a: AppEntry) {
+            quiet = MONEY.containsMatchIn(a.label)
+            current?.refresh()
+        }
         val HEIGHTS = listOf("上" to 0.34f, "中" to 0.52f, "下" to 0.68f)
     }
 
@@ -69,7 +91,14 @@ class QuickDraw(private val svc: AccessibilityService) {
         }
     }
 
+    private val turned = object : ComponentCallbacks {
+        override fun onConfigurationChanged(newConfig: Configuration) = refresh()
+        @Deprecated("Deprecated in Java")
+        override fun onLowMemory() {}
+    }
+
     init {
+        svc.registerComponentCallbacks(turned)
         Usage.init(svc)
         Progress.init(svc)
         locked = svc.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
@@ -78,11 +107,11 @@ class QuickDraw(private val svc: AccessibilityService) {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
         })
-        refresh()
     }
 
     fun destroy() {
         runCatching { svc.unregisterReceiver(screenEvents) }
+        svc.unregisterComponentCallbacks(turned)
         closeStage()
         removeTab()
         scope.cancel()
@@ -92,7 +121,7 @@ class QuickDraw(private val svc: AccessibilityService) {
     // 出すべき状況かを見直す（設定・画面の向き・ロック・ホーム表示中）
     fun refresh() {
         val portrait = svc.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
-        val want = prefs.quickDraw && !locked && portrait && !homeVisible
+        val want = prefs.quickDraw && !locked && portrait && !homeVisible && !quiet
         val y = (svc.resources.displayMetrics.heightPixels * HEIGHTS[prefs.quickHeight].second).toInt()
         if (!want || y != tabY) removeTab()
         if (!portrait) closeStage()
@@ -111,7 +140,7 @@ class QuickDraw(private val svc: AccessibilityService) {
     }
 
     private fun base(w: Int, h: Int, flags: Int) = WindowManager.LayoutParams(
-        w, h, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
         PixelFormat.TRANSLUCENT,

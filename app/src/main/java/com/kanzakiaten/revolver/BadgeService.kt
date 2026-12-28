@@ -48,6 +48,8 @@ class BadgeService : NotificationListenerService() {
         BadgeStore.service = this
         BadgeStore.setConnected(true)
         refresh()
+        // 再起動やアプリ更新のあと、ホームを開く前でもつまみを戻す
+        QuickDraw.sync(this)
     }
 
     override fun onListenerDisconnected() {

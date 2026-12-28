@@ -51,13 +51,15 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
     var startMain by remember { mutableStateOf(prefs.startMain) }
     // 端末側の設定がオンかどうか。設定画面から戻ってきたら調べ直す
     var badgeOn by remember { mutableStateOf(isBadgeOn(ctx)) }
+    var askLock by remember { mutableStateOf(false) }
+    var overlayOn by remember { mutableStateOf(QuickDraw.allowed(ctx)) }
     var lockOn by remember { mutableStateOf(isLockOn(ctx)) }
     var homeOn by remember { mutableStateOf(isHomeDefault(ctx)) }
     val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
     androidx.compose.runtime.DisposableEffect(lifecycle) {
         val ob = androidx.lifecycle.LifecycleEventObserver { _, e ->
             if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                badgeOn = isBadgeOn(ctx); lockOn = isLockOn(ctx); homeOn = isHomeDefault(ctx)
+                overlayOn = QuickDraw.allowed(ctx); QuickDraw.sync(ctx); badgeOn = isBadgeOn(ctx); lockOn = isLockOn(ctx); homeOn = isHomeDefault(ctx)
             }
         }
         lifecycle.addObserver(ob)
@@ -117,16 +119,19 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
         Text("設定", color = Ivory, fontSize = 28.sp, fontFamily = DisplayFont, modifier = Modifier.padding(bottom = 8.dp))
 
         Section("クイックドロー")
-        ToggleRow("どのアプリからでも撃つ", "", quick && lockOn) {
+        ToggleRow("どのアプリからでも撃つ", "", quick && overlayOn) {
             sound.play(if (it) GunSe.COCK else GunSe.TAP, view)
             quick = it; prefs.quickDraw = it
-            LockService.refreshQuick()
-            if (it && !lockOn) {
-                SystemActions.open(ctx, android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                toast("「インストールされたアプリ」→「リボルバー」をオンにしてください")
+            QuickDraw.sync(ctx)
+            if (it && !overlayOn) {
+                SystemActions.open(
+                    ctx,
+                    android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + ctx.packageName)),
+                )
+                toast("「リボルバー」をオンにしてください")
             }
         }
-        if (quick && lockOn) {
+        if (quick && overlayOn) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickDraw.HEIGHTS.forEachIndexed { i, (name, _) ->
                     val on = quickH == i
@@ -135,7 +140,7 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(if (on) Brass else PanelBg)
                             .border(1.dp, if (on) Brass else Line, RoundedCornerShape(14.dp))
-                            .clickable { quickH = i; prefs.quickHeight = i; sound.play(GunSe.TICK, view); LockService.refreshQuick() }
+                            .clickable { quickH = i; prefs.quickHeight = i; sound.play(GunSe.TICK, view); QuickDraw.sync(ctx) }
                             .padding(vertical = 14.dp),
                     )
                 }
@@ -152,9 +157,28 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
             sound.play(GunSe.SWAP, view)
         }
         ActionRow("ダブルタップで画面オフ", lockOn) {
-            SystemActions.open(ctx, android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            toast("「インストールされたアプリ」→「リボルバー」をオンにしてください")
+            if (lockOn && LockService.instance != null) {
+                sound.play(GunSe.EJECT, view)
+                LockService.turnOff()
+                lockOn = false
+            } else askLock = true
         }
+        if (askLock) androidx.compose.material3.AlertDialog(
+            onDismissRequest = { askLock = false },
+            containerColor = PanelBg,
+            title = { Text("PayPayが使えなくなります", color = Ivory, fontSize = 18.sp, fontFamily = DisplayFont) },
+            text = { Text("この機能は「ユーザー補助」を使います。オンの間は、PayPayなど一部の決済アプリが開けません。", color = Ivory, fontSize = 14.sp) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    askLock = false
+                    SystemActions.open(ctx, android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    if (!lockOn) toast("「インストールされたアプリ」→「リボルバー」をオンにしてください")
+                }) { Text("設定を開く", color = Brass) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { askLock = false }) { Text("やめる", color = BrassLight) }
+            },
+        )
         ToggleRow("振ってシリンダー操作", "", shake) {
             shake = it; prefs.shakeOn = it
             sound.play(GunSe.SWAP, view)
