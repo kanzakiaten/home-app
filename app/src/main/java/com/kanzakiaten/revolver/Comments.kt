@@ -25,6 +25,10 @@ import kotlinx.coroutines.launch
 // 届いた通知を、動画サイトのコメントのように右から左へ流す。どのアプリの上でも出る
 object Comments {
     val SIZES = listOf("小" to 18f, "中" to 24f, "大" to 32f)
+    val PLACES = listOf("上", "中", "下")
+    // (上端の位置, 高さ) を画面の高さに対する割合で
+    private val TALL = listOf(0.052f to 0.32f, 0.30f to 0.32f, 0.56f to 0.30f)
+    private val WIDE = listOf(0.02f to 0.60f, 0.38f to 0.50f, 0.56f to 0.40f)
     private const val MAX_WAITING = 30
 
     private val scope = MainScope()
@@ -47,8 +51,8 @@ object Comments {
         if (text.isEmpty()) return
         if (AppRepository.latest.isEmpty()) scope.launch { runCatching { AppRepository(app).load() } }
 
-        layer?.let { if (it.size != prefs.commentSize) it.close() } // 文字の大きさを変えた直後
-        val l = layer ?: Layer(app, prefs.commentSize).also {
+        layer?.let { if (it.size != prefs.commentSize || it.place != prefs.commentPlace) it.close() } // 設定を変えた直後
+        val l = layer ?: Layer(app, prefs.commentSize, prefs.commentPlace).also {
             if (runCatching { it.attach() }.isFailure) return
             layer = it
         }
@@ -68,7 +72,7 @@ object Comments {
     }
 
     @SuppressLint("ViewConstructor")
-    private class Layer(private val app: Context, val size: Int) : View(app) {
+    private class Layer(private val app: Context, val size: Int, val place: Int) : View(app) {
         private class Flying(val item: Item, val lane: Int, val run: CommentLanes.Run, val icon: Bitmap?)
 
         private val wm = app.getSystemService(WindowManager::class.java)
@@ -76,7 +80,9 @@ object Comments {
         private val ts = SIZES[size].second * dp
         private val laneH = ts * 1.5f
         private val landscape = app.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        private val count = ((app.resources.displayMetrics.heightPixels * (if (landscape) 0.6f else 0.32f)) / laneH).toInt().coerceIn(3, 9)
+        private val screenH = app.resources.displayMetrics.heightPixels
+        private val band = (if (landscape) WIDE else TALL)[place]
+        private val count = (screenH * band.second / laneH).toInt().coerceIn(3, 9)
         private val lanes = CommentLanes(count)
         private val waiting = ArrayDeque<Item>()
         private val flying = ArrayList<Flying>()
@@ -99,7 +105,7 @@ object Comments {
                 PixelFormat.TRANSLUCENT,
             )
             lp.gravity = Gravity.TOP or Gravity.START
-            lp.y = ((if (landscape) 8 else 44) * dp).toInt()
+            lp.y = (screenH * band.first).toInt()
             // これより濃いと、下のアプリへのタッチを Android が止めてしまう
             lp.alpha = if (Build.VERSION.SDK_INT >= 31) {
                 ((app.getSystemService(InputManager::class.java)?.maximumObscuringOpacityForTouch ?: 0.8f) - 0.01f).coerceIn(0.3f, 0.95f)

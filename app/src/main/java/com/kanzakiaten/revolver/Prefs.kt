@@ -26,6 +26,16 @@ class Prefs(ctx: Context) {
     var commentBody: Boolean
         get() = p.getBoolean("comment_body", true)
         set(v) = p.edit().putBoolean("comment_body", v).apply()
+    // 流す位置。標準のポップアップ（画面の上端）に重ならない「中」が初期値
+    var commentPlace: Int
+        get() = p.getInt("comment_place", 1).coerceIn(0, 2)
+        set(v) = p.edit().putInt("comment_place", v).apply()
+    // 最近コメントとして流したアプリ（標準のポップアップを切る画面で使う）
+    val commentApps: Set<String> get() = p.getStringSet("comment_apps", emptySet()) ?: emptySet()
+    fun addCommentApp(pkg: String) {
+        val s = commentApps
+        if (pkg !in s) p.edit().putStringSet("comment_apps", s + pkg).apply()
+    }
     var commentSize: Int
         get() = p.getInt("comment_size", 1).coerceIn(0, 2)
         set(v) = p.edit().putInt("comment_size", v).apply()

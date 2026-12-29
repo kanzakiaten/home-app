@@ -2,6 +2,8 @@ package com.kanzakiaten.revolver
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +56,8 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
     var comments by remember { mutableStateOf(prefs.comments) }
     var commentBody by remember { mutableStateOf(prefs.commentBody) }
     var commentSize by remember { mutableStateOf(prefs.commentSize) }
+    var commentPlace by remember { mutableStateOf(prefs.commentPlace) }
+    var popupList by remember { mutableStateOf(false) }
     var askLock by remember { mutableStateOf(false) }
     var overlayOn by remember { mutableStateOf(QuickDraw.allowed(ctx)) }
     var lockOn by remember { mutableStateOf(isLockOn(ctx)) }
@@ -184,12 +188,60 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
                     )
                 }
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Comments.PLACES.forEachIndexed { i, name ->
+                    val on = commentPlace == i
+                    Text(
+                        "位置 $name", color = if (on) Color(0xFF14110B) else Ivory, fontSize = 14.sp, fontFamily = DisplayFont,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(if (on) Brass else PanelBg)
+                            .border(1.dp, if (on) Brass else Line, RoundedCornerShape(14.dp))
+                            .clickable { commentPlace = i; prefs.commentPlace = i; sound.play(GunSe.TICK, view) }
+                            .padding(vertical = 14.dp),
+                    )
+                }
+            }
+            ActionRow("標準のポップアップを切る") { sound.play(GunSe.TAP, view); popupList = true }
             ActionRow("試し撃ち") {
                 sound.play(GunSe.SHOT, view)
                 val some = AppRepository.latest.filter { it.shortcut == null }.shuffled().take(5)
                 val say = listOf("今どこ？", "了解！", "荷物をお届けしました", "8888888888", "明日の集合は10時に駅前でお願いします")
                 some.forEachIndexed { i, a -> Comments.push(ctx, a.packageName, a.label, say[i], test = true) }
             }
+        }
+
+        if (popupList) {
+            // 通知が来たアプリを選ぶと、そのアプリの通知設定が開く
+            val list = remember { AppRepository.latest.filter { it.shortcut == null && it.packageName in prefs.commentApps }.distinctBy { it.packageName } }
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { popupList = false },
+                containerColor = PanelBg,
+                title = { Text("アプリを選んで「ポップアップ」をオフ", color = Ivory, fontSize = 16.sp, fontFamily = DisplayFont) },
+                text = {
+                    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                        if (list.isEmpty()) Text("通知が流れたアプリが、ここに並びます", color = Muted, fontSize = 14.sp)
+                        list.forEach { a ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                                    sound.play(GunSe.EJECT, view)
+                                    SystemActions.open(
+                                        ctx,
+                                        android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, a.packageName),
+                                    )
+                                }.padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                androidx.compose.foundation.Image(bitmap = a.icon, contentDescription = null, modifier = Modifier.size(40.dp))
+                                Text(a.label, color = Ivory, fontSize = 15.sp, maxLines = 1, modifier = Modifier.padding(start = 12.dp))
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { popupList = false }) { Text("閉じる", color = Brass) }
+                },
+            )
         }
 
         Section("操作")

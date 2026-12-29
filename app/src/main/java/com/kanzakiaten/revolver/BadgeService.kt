@@ -87,6 +87,8 @@ class BadgeService : NotificationListenerService() {
         val text = (ex.getCharSequence(Notification.EXTRA_TEXT) ?: ex.getCharSequence(Notification.EXTRA_BIG_TEXT))?.toString().orEmpty()
         val now = title + "\n" + text
         if (flowed.put(n.key, now) == now) return
+        val prefs = Prefs(this)
+        if (prefs.comments) prefs.addCommentApp(n.packageName)
         Comments.push(this, n.packageName, title, text)
     }
 
