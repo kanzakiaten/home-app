@@ -47,6 +47,7 @@ object Comments {
         if (text.isEmpty()) return
         if (AppRepository.latest.isEmpty()) scope.launch { runCatching { AppRepository(app).load() } }
 
+        layer?.let { if (it.size != prefs.commentSize) it.close() } // 文字の大きさを変えた直後
         val l = layer ?: Layer(app, prefs.commentSize).also {
             if (runCatching { it.attach() }.isFailure) return
             layer = it
@@ -67,7 +68,7 @@ object Comments {
     }
 
     @SuppressLint("ViewConstructor")
-    private class Layer(private val app: Context, size: Int) : View(app) {
+    private class Layer(private val app: Context, val size: Int) : View(app) {
         private class Flying(val item: Item, val lane: Int, val run: CommentLanes.Run, val icon: Bitmap?)
 
         private val wm = app.getSystemService(WindowManager::class.java)
@@ -113,7 +114,7 @@ object Comments {
             postInvalidateOnAnimation()
         }
 
-        private fun close() {
+        fun close() {
             if (gone) return
             gone = true
             if (layer === this) layer = null
