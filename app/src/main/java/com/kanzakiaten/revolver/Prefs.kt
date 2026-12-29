@@ -20,6 +20,15 @@ class Prefs(ctx: Context) {
     var shakeOn: Boolean
         get() = p.getBoolean("shake", true)
         set(v) = p.edit().putBoolean("shake", v).apply()
+    var comments: Boolean
+        get() = p.getBoolean("comments", false)
+        set(v) = p.edit().putBoolean("comments", v).apply()
+    var commentBody: Boolean
+        get() = p.getBoolean("comment_body", true)
+        set(v) = p.edit().putBoolean("comment_body", v).apply()
+    var commentSize: Int
+        get() = p.getInt("comment_size", 1).coerceIn(0, 2)
+        set(v) = p.edit().putInt("comment_size", v).apply()
     var quickDraw: Boolean
         get() = p.getBoolean("quick_draw", false)
         set(v) = p.edit().putBoolean("quick_draw", v).apply()

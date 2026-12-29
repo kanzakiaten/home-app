@@ -60,6 +60,36 @@ class BadgeService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) = refresh()
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?, rankingMap: RankingMap?) {
+        super.onNotificationPosted(sbn, rankingMap)
+        if (sbn != null) runCatching { flow(sbn, rankingMap) }
+    }
+
+    // 同じ内容の更新を何度も流さないための控え
+    private val flowed = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, String>?) = size > 100
+    }
+
+    // 画面に流す通知を選ぶ。進行中・音楽・ダウンロード・サイレント・おやすみモードで止めたものは流さない
+    private fun flow(n: StatusBarNotification, ranks: RankingMap?) {
+        val no = n.notification
+        if (n.isOngoing || n.packageName == packageName) return
+        if (no.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if (no.category == Notification.CATEGORY_TRANSPORT || no.category == Notification.CATEGORY_PROGRESS) return
+        val ex = no.extras ?: return
+        if (ex.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0) return
+        val r = Ranking()
+        if (ranks?.getRanking(n.key, r) == true) {
+            if (r.importance < android.app.NotificationManager.IMPORTANCE_DEFAULT || !r.matchesInterruptionFilter()) return
+        }
+        val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val text = (ex.getCharSequence(Notification.EXTRA_TEXT) ?: ex.getCharSequence(Notification.EXTRA_BIG_TEXT))?.toString().orEmpty()
+        val now = title + "\n" + text
+        if (flowed.put(n.key, now) == now) return
+        Comments.push(this, n.packageName, title, text)
+    }
+
     override fun onNotificationRemoved(sbn: StatusBarNotification?) = refresh()
 
     private fun refresh() {

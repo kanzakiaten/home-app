@@ -51,6 +51,9 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
     var startMain by remember { mutableStateOf(prefs.startMain) }
     // 端末側の設定がオンかどうか。設定画面から戻ってきたら調べ直す
     var badgeOn by remember { mutableStateOf(isBadgeOn(ctx)) }
+    var comments by remember { mutableStateOf(prefs.comments) }
+    var commentBody by remember { mutableStateOf(prefs.commentBody) }
+    var commentSize by remember { mutableStateOf(prefs.commentSize) }
     var askLock by remember { mutableStateOf(false) }
     var overlayOn by remember { mutableStateOf(QuickDraw.allowed(ctx)) }
     var lockOn by remember { mutableStateOf(isLockOn(ctx)) }
@@ -144,6 +147,48 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
                             .padding(vertical = 14.dp),
                     )
                 }
+            }
+        }
+
+        Section("通知コメント")
+        ToggleRow("通知を画面に流す", "", comments && overlayOn && badgeOn) {
+            comments = it; prefs.comments = it
+            sound.play(if (it) GunSe.LOAD else GunSe.EJECT, view)
+            // 足りない許可があれば、その画面を開く
+            if (it && !overlayOn) {
+                SystemActions.open(
+                    ctx,
+                    android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + ctx.packageName)),
+                )
+                toast("「リボルバー」をオンにしてください")
+            } else if (it && !badgeOn) {
+                SystemActions.open(ctx, android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+                toast("「リボルバー」をオンにしてください")
+            }
+        }
+        if (comments && overlayOn && badgeOn) {
+            ToggleRow("本文も流す", "", commentBody) {
+                commentBody = it; prefs.commentBody = it
+                sound.play(GunSe.TICK, view)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Comments.SIZES.forEachIndexed { i, (name, _) ->
+                    val on = commentSize == i
+                    Text(
+                        "文字 $name", color = if (on) Color(0xFF14110B) else Ivory, fontSize = 14.sp, fontFamily = DisplayFont,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(if (on) Brass else PanelBg)
+                            .border(1.dp, if (on) Brass else Line, RoundedCornerShape(14.dp))
+                            .clickable { commentSize = i; prefs.commentSize = i; sound.play(GunSe.TICK, view) }
+                            .padding(vertical = 14.dp),
+                    )
+                }
+            }
+            ActionRow("試し撃ち") {
+                sound.play(GunSe.SHOT, view)
+                val some = AppRepository.latest.filter { it.shortcut == null }.shuffled().take(5)
+                val say = listOf("今どこ？", "了解！", "荷物をお届けしました", "8888888888", "明日の集合は10時に駅前でお願いします")
+                some.forEachIndexed { i, a -> Comments.push(ctx, a.packageName, a.label, say[i], test = true) }
             }
         }
 

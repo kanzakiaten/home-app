@@ -44,6 +44,7 @@ class QuickDraw private constructor(private val svc: Context) {
         @Volatile var homeVisible = false
         // 支払い中の誤操作を防ぐため、決済・銀行アプリを開いたら次にホームへ戻るまで隠す
         @Volatile private var quiet = false
+        val isQuiet get() = quiet && !homeVisible
         private val MONEY = Regex("pay|ペイ|払い|銀行|バンク|bank|証券|カード|card|wallet|ウォレット", RegexOption.IGNORE_CASE)
 
         @SuppressLint("StaticFieldLeak") // 持つのは applicationContext だけ
