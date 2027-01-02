@@ -263,7 +263,7 @@ private fun GatlingScreen(sound: GunSound, picker: @Composable () -> Unit, onBac
                 pen.textSize = (16f + 4f * m) * u
                 pen.color = if (m > 1) 0xFFE2BE7A.toInt() else 0xFFEADCB8.toInt()
                 pen.alpha = 255
-                drawContext.canvas.nativeCanvas.drawText(if (m > 1) "${game.combo} 連鎖  ×$m" else "${game.combo} 連鎖", w / 2f, h * 0.685f, pen)
+                drawContext.canvas.nativeCanvas.drawText(if (m > 1) "${game.combo} 連鎖  ×$m" else "${game.combo} 連鎖", w / 2f, h * 0.635f, pen)
             }
         }
 
@@ -431,7 +431,7 @@ private fun DrawScope.belt(round: ImageBitmap, g: GatlingGame, muzzle: Offset, u
     var i = 0
     while (x > -step) {
         val sag = sin(i * 0.42f + 0.5f) * 3f * u
-        drawImage(round, Offset(x - round.width / 2f, y + sag), filterQuality = FilterQuality.Medium)
+        drawImage(round, Offset(x - round.width / 2f, y + sag))
         drawRoundRect(Color(0xFF2A2E35), Offset(x - step * 0.55f, y + sag + round.height * 0.62f), Size(step * 1.1f, 7f * u), CornerRadius(3f * u))
         drawRoundRect(Color(0xFF6C727C), Offset(x - step * 0.55f, y + sag + round.height * 0.62f), Size(step * 1.1f, 1.6f * u), CornerRadius(1f * u))
         x -= step; i++
