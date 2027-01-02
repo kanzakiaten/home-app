@@ -182,13 +182,13 @@ fun LockerScreen(sound: GunSound, onPlay: () -> Unit, onBack: () -> Unit) {
 
         Head("記録")
         Row(Modifier.fillMaxWidth().padding(bottom = 32.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("発射" to s.shots, "金弾" to s.gold, "射的場" to s.best, "使った日" to s.days).forEach { (n, v) ->
+            listOf("発射" to s.shots, "金弾" to s.gold, "射的場" to s.best, "連射" to s.bestAuto, "日数" to s.days).forEach { (n, v) ->
                 Column(
                     Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(PanelBg)
                         .border(1.dp, Line, RoundedCornerShape(14.dp)).padding(vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("$v", color = Ivory, fontSize = 20.sp, fontFamily = DisplayFont, maxLines = 1)
+                    Text("$v", color = Ivory, fontSize = 17.sp, fontFamily = DisplayFont, maxLines = 1)
                     Text(n, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
                 }
             }

@@ -48,6 +48,7 @@ data class Stats(
     val shots: Int = 0,
     val gold: Int = 0,
     val best: Int = 0,
+    val bestAuto: Int = 0,
     val days: Int = 0,
     val finish: Int = 0,
     val pending: Int = 0,          // 起動した回数のうち、まだ数えていない分
@@ -214,6 +215,14 @@ object Progress {
         return gain
     }
 
+    // マシンガンの結果。点の桁が違うので、記録とランクの点は別に計算する
+    fun playedAuto(score: Int): Int {
+        val s = rolled(_state.value)
+        val gain = minOf(score / 60, PLAY_XP_CAP - s.playXp).coerceAtLeast(0)
+        commit(s.copy(xp = s.xp + gain, playXp = s.playXp + gain, bestAuto = maxOf(s.bestAuto, score)))
+        return gain
+    }
+
     fun equip(i: Int) {
         val s = _state.value
         if (i !in FINISHES.indices || !unlocked(FINISHES[i], s)) return
@@ -228,7 +237,7 @@ object Progress {
 
     private fun save(s: Stats) {
         val o = JSONObject()
-            .put("xp", s.xp).put("shots", s.shots).put("gold", s.gold).put("best", s.best).put("days", s.days)
+            .put("xp", s.xp).put("shots", s.shots).put("gold", s.gold).put("best", s.best).put("bestAuto", s.bestAuto).put("days", s.days)
             .put("finish", s.finish).put("pending", s.pending).put("day", s.day).put("shotXp", s.shotXp).put("playXp", s.playXp)
             .put("goldToday", s.goldToday).put("goldGroup", s.goldGroup).put("goldKey", s.goldKey)
             .put("prog", JSONObject().also { p -> s.prog.forEach { (k, v) -> p.put(k, v) } })
@@ -242,7 +251,7 @@ object Progress {
         val d = o.optJSONArray("done") ?: JSONArray()
         val op = o.optJSONArray("opened") ?: JSONArray()
         Stats(
-            xp = o.optInt("xp"), shots = o.optInt("shots"), gold = o.optInt("gold"), best = o.optInt("best"), days = o.optInt("days"),
+            xp = o.optInt("xp"), shots = o.optInt("shots"), gold = o.optInt("gold"), best = o.optInt("best"), bestAuto = o.optInt("bestAuto"), days = o.optInt("days"),
             finish = o.optInt("finish").coerceIn(FINISHES.indices), pending = o.optInt("pending"), day = o.optLong("day"),
             shotXp = o.optInt("shotXp"), playXp = o.optInt("playXp"),
             goldToday = o.optInt("goldToday"), goldGroup = o.optInt("goldGroup", -1), goldKey = o.optString("goldKey"),

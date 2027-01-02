@@ -5,4 +5,7 @@ object GunControl {
     @Volatile var active = false
     var onCock: (() -> Unit)? = null
     var onFire: (() -> Unit)? = null
+    // 連射のとき: 押した(true)・離した(false)
+    @Volatile var auto = false
+    var onAuto: ((Boolean) -> Unit)? = null
 }

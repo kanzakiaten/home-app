@@ -63,7 +63,7 @@ import kotlin.math.sqrt
 private data class Casing(val x0: Float, val y0: Float, val vx: Float, val vy: Float, val spin: Float, val a0: Float, val t0: Float)
 
 // 横から見た薬莢を描く
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCasing(center: Offset, angle: Float, len: Float, wid: Float) {
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCasing(center: Offset, angle: Float, len: Float, wid: Float) {
     rotate(angle, center) {
         val left = center.x - len / 2f
         val top = center.y - wid / 2f
@@ -94,7 +94,7 @@ private fun multi(combo: Int) = (1 + combo / 5).coerceAtMost(4)
 
 // 30秒の射的場。上の的を撃ち、下のシリンダーを回して弾を込める
 @Composable
-fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
+fun PlayScreen(sound: GunSound, picker: @Composable () -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val view = LocalView.current
     val wall: ImageBitmap = art(R.drawable.wallpaper)
@@ -445,13 +445,13 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
         }
 
         Row(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 20.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("射的場", color = Brass, fontSize = 14.sp, fontFamily = DisplayFont, letterSpacing = 3.sp)
+            picker()
             Spacer(Modifier.weight(1f))
-            Text("BEST $best", color = Muted, fontSize = 13.sp, fontFamily = DisplayFont)
-            Text("  $score", color = Ivory, fontSize = 30.sp, fontFamily = DisplayFont)
+            Text("BEST $best", color = Muted, fontSize = 11.sp, fontFamily = DisplayFont)
+            Text("  $score", color = Ivory, fontSize = 26.sp, fontFamily = DisplayFont)
         }
         // 残り時間（細い帯）と連続命中
         val left = if (startAt < 0f) 1f else (1f - (time - startAt) / RUN_SEC).coerceIn(0f, 1f)
@@ -471,29 +471,10 @@ fun PlayScreen(sound: GunSound, onBack: () -> Unit) {
         }
         // 直後の連打で誤って押さないよう、少し待ってから結果を出す
         if (over && time - overAt > 0.45f) {
-            Column(
-                Modifier.fillMaxSize().background(Color(0xD907080A)).pointerInput(Unit) { detectTapGestures { } },
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(if (newBest) "新記録" else "結果", color = if (newBest) BrassLight else Brass, fontSize = 18.sp, fontFamily = DisplayFont, letterSpacing = 6.sp)
-                Text("$score", color = Ivory, fontSize = 76.sp, fontFamily = DisplayFont)
-                Text("BEST $best", color = Muted, fontSize = 15.sp, fontFamily = DisplayFont)
-                Text(
-                    "最大 $maxCombo 連続" + if (gained > 0) "　ランク +$gained" else "",
-                    color = Brass, fontSize = 15.sp, fontFamily = DisplayFont, modifier = Modifier.padding(top = 14.dp),
-                )
-                Text(
-                    "もう一度", color = Color(0xFF14110B), fontSize = 19.sp, fontFamily = DisplayFont,
-                    modifier = Modifier.padding(top = 34.dp).clip(CircleShape).background(BrassLight)
-                        .clickable { sound.play(GunSe.SWAP, view); restart() }.padding(horizontal = 52.dp, vertical = 16.dp),
-                )
-                Text(
-                    "ホーム", color = Muted, fontSize = 15.sp,
-                    modifier = Modifier.padding(top = 10.dp).clip(CircleShape)
-                        .clickable { sound.play(GunSe.TAP, view); onBack() }.padding(horizontal = 28.dp, vertical = 12.dp),
-                )
-            }
+            RangeResult(
+                newBest, score, best, "最大 $maxCombo 連続", gained,
+                { sound.play(GunSe.SWAP, view); restart() }, { sound.play(GunSe.TAP, view); onBack() }, picker,
+            )
         }
         val ft = time - flashTime
         if (ft < 0.6f && lastPoints > 0) {

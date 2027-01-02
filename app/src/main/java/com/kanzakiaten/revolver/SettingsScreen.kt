@@ -58,6 +58,7 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
     var commentSize by remember { mutableStateOf(prefs.commentSize) }
     var commentPlace by remember { mutableStateOf(prefs.commentPlace) }
     var popupList by remember { mutableStateOf(false) }
+    var autoGun by remember { mutableStateOf(prefs.autoGun) }
     var askLock by remember { mutableStateOf(false) }
     var overlayOn by remember { mutableStateOf(QuickDraw.allowed(ctx)) }
     var lockOn by remember { mutableStateOf(isLockOn(ctx)) }
@@ -285,6 +286,10 @@ fun SettingsScreen(prefs: Prefs, sound: GunSound, onBack: () -> Unit, onGenreRev
             sound.play(if (it) GunSe.COCK else GunSe.DRY, view)
         }
 
+        if (gun) ToggleRow("構えてマシンガン", "", autoGun) {
+            autoGun = it; prefs.autoGun = it
+            sound.play(if (it) GunSe.AUTO else GunSe.COCK, view)
+        }
         ToggleRow("ランクとごほうび", "", rewards) {
             rewards = it; prefs.rewards = it; Progress.enabled = it
             sound.play(if (it) GunSe.LOAD else GunSe.EJECT, view)

@@ -169,6 +169,7 @@ fun HomeScreen(
     onBackLevel: () -> Unit = {},
     shakeEnabled: Boolean = true,
     gunEnabled: Boolean = true,
+    autoGun: Boolean = false,
     assignedParts: Set<String> = emptySet(),
     onPartTap: (String) -> Unit = {},
     onPartLong: (String) -> Unit = {},
@@ -397,6 +398,34 @@ fun HomeScreen(
     gunFireRef[0] = ::gunFire
     GunControl.onFire = { if (!gun.isOpen) gunFire() }
     GunControl.onCock = { if (!gun.isOpen) gunCock() }
+    // マシンガン: 音量下を押している間、シリンダーを回しながら撃ち続ける
+    var autoFire by remember { mutableStateOf(false) }
+    androidx.compose.runtime.SideEffect { GunControl.auto = autoGun }
+    GunControl.onAuto = { down -> autoFire = down && !gun.isOpen && gun.slide.value < 0.05f }
+    LaunchedEffect(autoFire) {
+        if (!autoFire) return@LaunchedEffect
+        // 回転の途中で押されても、薬室の位置がずれないようにそろえる
+        val from = ((rot.value + 45f) / 36f).roundToInt() * 36f - 45f
+        var n = 0
+        try {
+            while (autoFire && GunControl.active) {
+                n++
+                sound.burst(GunSe.AUTO)
+                scope.launch { gunFlash.snapTo(0.55f + 0.35f * Math.random().toFloat()); gunFlash.animateTo(0f, tween(60)) }
+                scope.launch { recoil.snapTo(0.25f + 0.3f * Math.random().toFloat()); recoil.animateTo(0f, tween(64)) }
+                rot.animateTo(from - 36f * n, tween(70, easing = androidx.compose.animation.core.LinearEasing))
+            }
+        } finally {
+            autoFire = false
+            // 惰性でひと回りして、元の位置で止まる
+            if (n > 0) scope.launch {
+                sound.play(GunSe.EJECT)
+                val turns = (n + 9) / 10 + 1
+                rot.animateTo(from - 360f * turns, tween(700, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+                sound.play(GunSe.LOCK)
+            }
+        }
+    }
     val gunOpenRef = remember { arrayOfNulls<() -> Unit>(1) }
     val gunCloseRef = remember { arrayOfNulls<() -> Unit>(1) }
     gunOpenRef[0] = ::gunOpen
@@ -949,7 +978,7 @@ fun HomeScreen(
 
         if (aiming && !gun.isOpen) {
             Text(
-                if (cocked) "撃鉄 ●" else "構え",
+                if (autoGun) "連射" else if (cocked) "撃鉄 ●" else "構え",
                 color = if (cocked) BrassLight else Brass, fontSize = 13.sp, fontFamily = DisplayFont,
                 modifier = Modifier
                     .align(Alignment.TopEnd)

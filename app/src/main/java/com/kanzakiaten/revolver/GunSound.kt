@@ -19,6 +19,7 @@ enum class GunSe(val key: String, val res: Int, val volume: Float, val haptic: I
     DRY("dry_fire", R.raw.dry_fire, 0.8f, HapticFeedbackConstants.VIRTUAL_KEY),
     SWAP("cylinder_swap", R.raw.cylinder_swap, 0.8f, HapticFeedbackConstants.VIRTUAL_KEY),
     LOAD("load_round", R.raw.load_round, 0.8f, HapticFeedbackConstants.VIRTUAL_KEY),
+    AUTO("machine_gun", R.raw.machine_gun, 0.75f, HapticFeedbackConstants.LONG_PRESS),
     EJECT("eject_casing", R.raw.eject_casing, 0.7f, HapticFeedbackConstants.CLOCK_TICK),
     TAP("ui_tap", R.raw.ui_tap, 0.5f, HapticFeedbackConstants.KEYBOARD_TAP),
 }
@@ -26,7 +27,7 @@ enum class GunSe(val key: String, val res: Int, val volume: Float, val haptic: I
 class GunSound(private val context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val pool: SoundPool = SoundPool.Builder()
-        .setMaxStreams(6)
+        .setMaxStreams(12)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -57,6 +58,7 @@ class GunSound(private val context: Context) {
             GunSe.DRY -> pre(android.os.VibrationEffect.EFFECT_CLICK, 18, 180)
             GunSe.SWAP -> wave(longArrayOf(0, 12, 40, 12, 40, 12, 60, 35), intArrayOf(0, 120, 0, 120, 0, 120, 0, 230))
             GunSe.LOAD -> pre(android.os.VibrationEffect.EFFECT_CLICK, 18, 180)
+            GunSe.AUTO -> android.os.VibrationEffect.createOneShot(34, 255)
             GunSe.EJECT -> android.os.VibrationEffect.createOneShot(10, 90)
             GunSe.TAP -> pre(android.os.VibrationEffect.EFFECT_TICK, 8, 80)
         }
@@ -132,6 +134,16 @@ class GunSound(private val context: Context) {
             ids[s]?.let { pool.play(it, s.volume, s.volume, 1, 0, 1f) }
         }
         if (hapticOn) buzz(s)
+    }
+
+    // 連射用。同じ音が続いて機械的に聞こえないよう、1発ごとに高さと大きさを少し変える
+    fun burst(se: GunSe, buzz: Boolean = true) {
+        val silent = audio?.ringerMode != AudioManager.RINGER_MODE_NORMAL
+        if (soundOn && !silent) {
+            val v = se.volume * (0.88f + Math.random().toFloat() * 0.12f)
+            ids[se]?.let { pool.play(it, v, v, 1, 0, 0.94f + Math.random().toFloat() * 0.12f) }
+        }
+        if (buzz && hapticOn) buzz(se)
     }
 
     fun release() = pool.release()

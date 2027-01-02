@@ -20,6 +20,14 @@ class Prefs(ctx: Context) {
     var shakeOn: Boolean
         get() = p.getBoolean("shake", true)
         set(v) = p.edit().putBoolean("shake", v).apply()
+    // 射的場で使う銃（true = マシンガン）
+    var rangeAuto: Boolean
+        get() = p.getBoolean("range_auto", false)
+        set(v) = p.edit().putBoolean("range_auto", v).apply()
+    // 構えて撃つときに連射する
+    var autoGun: Boolean
+        get() = p.getBoolean("auto_gun", false)
+        set(v) = p.edit().putBoolean("auto_gun", v).apply()
     var comments: Boolean
         get() = p.getBoolean("comments", false)
         set(v) = p.edit().putBoolean("comments", v).apply()

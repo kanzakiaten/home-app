@@ -427,6 +427,7 @@ class MainActivity : ComponentActivity() {
                                 badges = badges,
                                 shakeEnabled = prefs.shakeOn,
                                 gunEnabled = prefs.gunOn,
+                                autoGun = prefs.autoGun,
                                 assignedParts = parts.keys,
                                 onPartTap = runPart,
                                 onPartLong = { id -> editingPart.value = id; screen.value = Screen.PartAssign },
@@ -557,7 +558,7 @@ class MainActivity : ComponentActivity() {
                             onBack = { screen.value = Screen.GenreReview },
                         )
                         Screen.News -> NewsScreen(sound = sound, onBack = goHome)
-                        Screen.Play -> PlayScreen(sound = sound, onBack = goHome)
+                        Screen.Play -> RangeScreen(sound = sound, prefs = prefs, onBack = goHome)
                         Screen.Locker -> LockerScreen(sound = sound, onPlay = { screen.value = Screen.Play }, onBack = goHome)
                         Screen.PartAssign -> PartAssignScreen(
                             partId = editingPart.value,
@@ -586,6 +587,11 @@ class MainActivity : ComponentActivity() {
         if (screen.value == Screen.Home && GunControl.active &&
             (code == android.view.KeyEvent.KEYCODE_VOLUME_UP || code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)
         ) {
+            if (GunControl.auto && code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) {
+                if (event.action == android.view.KeyEvent.ACTION_UP) GunControl.onAuto?.invoke(false)
+                else if (event.repeatCount == 0) GunControl.onAuto?.invoke(true)
+                return true
+            }
             if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 if (code == android.view.KeyEvent.KEYCODE_VOLUME_UP) GunControl.onCock?.invoke() else GunControl.onFire?.invoke()
             }
